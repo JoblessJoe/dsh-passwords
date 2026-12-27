@@ -6,6 +6,14 @@
   <img src="docs/banner.jpg" alt="dsh-passwords" width="100%">
 </p>
 
+> **Fork notice (JoblessJoe/dsh-passwords, branch `authelia-sso`).** English-only fork of
+> [slywalker2006/dsh-passwords](https://github.com/slywalker2006/dsh-passwords) for running one
+> shared DeepSeek Harness behind an SSO proxy such as Authelia. Details: [Fork changes](#fork-changes).
+> Upstream docs below are unchanged unless noted. The generic SSO part is proposed upstream in
+> [PR #44](https://github.com/slywalker2006/dsh-passwords/pull/44).
+
+
+
 <p align="center">
   <a href="https://github.com/slywalker2006/dsh-passwords/releases/latest"><img src="https://img.shields.io/github/v/release/slywalker2006/dsh-passwords?style=flat-square" alt="Version"></a>
   &nbsp;
@@ -449,3 +457,45 @@ curl -so /dev/null -w "TLS:%{time_appconnect}s\n" https://地址/gateway/login
 [GNU GPL v3.0 only](https://www.gnu.org/licenses/gpl-3.0.html)，完整文本见 [LICENSE](LICENSE)。
 
 本项目是 dsh 的独立扩展，与 DeepSeek 无隶属关系。
+
+## Fork changes
+
+Version `2.7.8-sso.N`. Built for DSH `0.2.2-rc.1` (upstream targets `0.2.1-alpha.x`).
+
+- **SSO login (trusted headers).** `MCP_SSO_PROVIDER=trusted-header`: a reverse proxy that already
+  authenticated the user (Authelia `forward_auth`, Authentik, oauth2-proxy, Caddy/nginx) passes
+  `Remote-User` / `Remote-Groups`. The user is auto-created on first sight and gets a normal gateway
+  session. The first user ever, if in `MCP_SSO_ADMIN_GROUP`, becomes the owner. Headers are honoured
+  only from `MCP_SSO_TRUSTED_PEERS` (default loopback). Password login stays as the fallback.
+  New engines are one file in `src/sso/` plus one line in its registry.
+- **Per-user home.** `MCP_SSO_USER_ROOT=/srv/users` gives each new SSO user `/srv/users/<name>` as their only
+  folder, workspace creation inside it, and sandbox `MCP_SSO_USER_SANDBOX` (default `workspace-write`).
+  The directory picker is confined to that home and shows only it.
+- **Plugin allowlist.** `MCP_GATEWAY_SUBUSER_PLUGINS=none` (or a comma list of plugin names) denies every
+  other DSH plugin surface to sub-users, over HTTP and Remote streams. Upstream leaves plugin routes open.
+- **English only.** Language switch removed, server and client text fixed to English.
+- **No in-app messaging.** The chat launcher and `/gateway/api/messages` routes are removed.
+- **DSH 0.2.2 compatibility.** Version gate moved to `>=0.2.2-rc.1 <0.2.3-0`, settings patch re-pointed at
+  `ui-settings-general`. DSH may still need an exact-version exemption: `dsh plugin allow-version`.
+
+Example `.env` for the Authelia setup:
+
+```dotenv
+MCP_GATEWAY_HOST=127.0.0.1
+MCP_GATEWAY_PORT=3081
+MCP_GATEWAY_AUTO_TLS=0
+MCP_SSO_PROVIDER=trusted-header
+MCP_SSO_ADMIN_GROUP=admins
+MCP_SSO_USER_ROOT=/srv/users
+MCP_GATEWAY_SUBUSER_PLUGINS=none
+MCP_DSH_AUTO_UPDATE=0
+```
+
+Put the gateway behind the proxy only (bind to loopback). Logging out of the gateway signs the user straight back in while their proxy session is valid; log out at the SSO provider instead. The proxy must strip client-sent
+`Remote-*` headers and set them from the auth response (Caddy: `request_header -Remote-User`, then
+`forward_auth … copy_headers Remote-User Remote-Groups`).
+
+**Known limits.** DSH's sandbox lets a sub-user's agent shell *read* the whole disk (writes stay in the
+workspace). For real isolation run the shared DSH as a separate OS user or container. Panels of blocked
+plugins (for example Projects) show errors for sub-users. Automatic updates are opt-in (`MCP_DSH_AUTO_UPDATE=1`)
+because the update source is the upstream package, which would replace this fork.

@@ -133,7 +133,7 @@ function stripBuildMetadata(version: string): string {
 const SEMVER_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 /**
- * Supported DSH runtime window: the single patch line `>=0.2.1-alpha.1 <0.2.2-0`.
+ * Supported DSH runtime windows: `>=0.2.1-alpha.1 <0.2.2-0` and `>=0.2.2-rc.1 <0.2.3-0`.
  *
  * `0.2.1-alpha.2` is the resolved development pin (the npm `alpha` dist-tag and the
  * DSH tree the lockfile resolves). Later `0.2.1` prereleases (beta, rc) and the
@@ -144,8 +144,11 @@ const SEMVER_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?
  * public listener. Every accepted identity is still subject to the settings-host-mode
  * and authenticated Cookie-bridge gate below; no prerelease is silently exempted.
  */
-const DSH_SUPPORTED_CORE = '0.2.2';
-const DSH_SUPPORTED_PRERELEASE_FLOOR = ['rc', '1'] as const;
+// Supported lines: 0.2.1 from alpha.1 (upstream pin) and 0.2.2 from rc.1 (this fork).
+const DSH_SUPPORTED_LINES: ReadonlyArray<{ core: string; floor: readonly string[] }> = [
+  { core: '0.2.1', floor: ['alpha', '1'] },
+  { core: '0.2.2', floor: ['rc', '1'] },
+];
 
 /**
  * SemVer 2.0.0 prerelease precedence: numeric identifiers rank below alphanumeric
@@ -197,8 +200,9 @@ function readDshVersion(dshRoot: string): string | null {
 function isSupportedDshRuntime(version: string | null): version is string {
   if (version === null) return false;
   const { core, prerelease } = splitDshRuntime(stripBuildMetadata(version));
-  if (core !== DSH_SUPPORTED_CORE) return false;
-  return prerelease.length === 0 || comparePrerelease(prerelease, DSH_SUPPORTED_PRERELEASE_FLOOR) >= 0;
+  const line = DSH_SUPPORTED_LINES.find((l) => l.core === core);
+  if (line === undefined) return false;
+  return prerelease.length === 0 || comparePrerelease(prerelease, line.floor) >= 0;
 }
 
 /** 补丁管理命令：node dist/cli.js patch [status]（补丁强制启用；无参数=立即重载） */
@@ -244,7 +248,7 @@ function runPatch(argv: string[]): void {
   if (action === undefined || action === 'on' || action === 'reload') {
     const dshVersion = readDshVersion(root);
     if (!isSupportedDshRuntime(dshVersion)) {
-      console.error(`[dsh-passwords] Unsupported or invalid DSH version ${dshVersion ?? '(missing/corrupt)'}; refusing to patch (supported runtime: >=0.2.1-alpha.1 <0.2.2-0)`);
+      console.error(`[dsh-passwords] Unsupported or invalid DSH version ${dshVersion ?? '(missing/corrupt)'}; refusing to patch (supported runtime: >=0.2.1-alpha.1 <0.2.2-0 or >=0.2.2-rc.1 <0.2.3-0)`);
       process.exit(EXIT_DSH_VERSION_UNSUPPORTED);
     }
     const result = applyRemotePatch(root);
@@ -344,7 +348,7 @@ async function boot() {
   // bridge regex”被静默放行：它可能拥有不同的 bundle / Remote wire contract。
   const dshVersion = readDshVersion(root);
   if (!isSupportedDshRuntime(dshVersion)) {
-    console.error(`[dsh-passwords] Unsupported or invalid DSH version ${dshVersion ?? '(missing/corrupt)'}; refusing to patch or start the public gateway (supported runtime: >=0.2.1-alpha.1 <0.2.2-0)`);
+    console.error(`[dsh-passwords] Unsupported or invalid DSH version ${dshVersion ?? '(missing/corrupt)'}; refusing to patch or start the public gateway (supported runtime: >=0.2.1-alpha.1 <0.2.2-0 or >=0.2.2-rc.1 <0.2.3-0)`);
     process.exit(EXIT_DSH_VERSION_UNSUPPORTED);
   }
   try {

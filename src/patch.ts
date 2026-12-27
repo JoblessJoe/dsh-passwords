@@ -193,7 +193,8 @@ function findDshBundleFile(dshRoot: string, packageName: string, relativePath: s
   // dsh 的公开 package name，但不会复制到 dshRoot/node_modules 下的发布包目录。
   // 只加入已确认的源码目录映射，不做模糊递归搜索，避免补丁打到错误同名文件。
   const workspacePath: Record<string, string> = {
-    [SETTINGS_PACKAGE]: path.join('packages', 'client', 'ui-settings-general'),
+    [SETTINGS_PACKAGE]: path.join('packages', 'client', 'ui-settings'),
+    [SETTINGS_GENERAL_PACKAGE]: path.join('packages', 'client', 'ui-settings-general'),
     [WORKSPACE_PACKAGE]: path.join('packages', 'client', 'ui-workspace'),
     [STARTUP_PACKAGE]: path.join('packages', 'bundle', 'web-app'),
     [CONNECTION_PACKAGE]: path.join('packages', 'client', 'connection'),
@@ -206,7 +207,9 @@ function findDshBundleFile(dshRoot: string, packageName: string, relativePath: s
   return null;
 }
 
-const SETTINGS_PACKAGE = '@deepseek-ai/dsh-client-ui-settings-general';
+const SETTINGS_PACKAGE = '@deepseek-ai/dsh-client-ui-settings';
+// DSH 0.2.2 moved the settings host-mode check into this package.
+const SETTINGS_GENERAL_PACKAGE = '@deepseek-ai/dsh-client-ui-settings-general';
 const SETTINGS_FILE = path.join('lib', 'client.js');
 
 const WORKSPACE_PACKAGE = '@deepseek-ai/dsh-client-ui-workspace';
@@ -345,8 +348,34 @@ const SETTINGS_FROM = 'connection.isLoopback ? "host" : "memory"';
 // DSH 0.1.2 alpha/rc releases moved the loopback fact from the old connection
 // service to the Remote Host facts. Keep this as a distinct anchor: absence of
 // the legacy string alone must never be treated as a successful remote patch.
-const SETTINGS_ALPHA_FROM = 'ctx.remote.$host.isLoopback ? new SettingsDocumentStore';
-const SETTINGS_TO = 'true ? new SettingsDocumentStore';
+const SETTINGS_ALPHA_FROM = 'ctx.remote.$host.isLoopback ? "host" : "memory"';
+const SETTINGS_TO = '"host"';
+// DSH 0.2.2 layout (ui-settings-general): the same loopback fact gates the settings document store.
+const SETTINGS_GENERAL_FROM = 'ctx.remote.$host.isLoopback ? new SettingsDocumentStore';
+const SETTINGS_GENERAL_TO = 'true ? new SettingsDocumentStore';
+
+/** Settings bundle files of every supported DSH layout (0.2.1 and 0.2.2). */
+function findSettingsFiles(dshRoot: string, profileDir: string): string[] {
+  return [
+    ...findDshBundleFiles(dshRoot, SETTINGS_PACKAGE, SETTINGS_FILE, profileDir),
+    ...findDshBundleFiles(dshRoot, SETTINGS_GENERAL_PACKAGE, SETTINGS_FILE, profileDir),
+  ];
+}
+
+function settingsNeedsPatch(s: string): boolean {
+  return s.includes(SETTINGS_FROM) || s.includes(SETTINGS_ALPHA_FROM) || s.includes(SETTINGS_GENERAL_FROM);
+}
+
+function applySettingsPatch(s: string): string {
+  return s
+    .split(SETTINGS_FROM).join(SETTINGS_TO)
+    .split(SETTINGS_ALPHA_FROM).join(SETTINGS_TO)
+    .split(SETTINGS_GENERAL_FROM).join(SETTINGS_GENERAL_TO);
+}
+
+function settingsPatched(s: string): boolean {
+  return !settingsNeedsPatch(s) && (s.includes(SETTINGS_TO) || s.includes(SETTINGS_GENERAL_TO));
+}
 
 // dsh 上游行为：搜索 query 非空时点击侧栏外只 blur 不收起——无结果时
 // 「无匹配会话」死状态会永久滞留侧栏（打开设置/卡片等任何点击都无法消除，
@@ -492,7 +521,7 @@ export function patchStatus(
   bindAll: boolean;
   connectionCookieBridge: 'patched' | 'native' | 'missing' | 'unsupported';
 } {
-  const settingsFiles = findDshBundleFiles(dshRoot, SETTINGS_PACKAGE, SETTINGS_FILE, profileDir);
+  const settingsFiles = findSettingsFiles(dshRoot, profileDir);
   const wsFiles = findDshBundleFiles(dshRoot, WORKSPACE_PACKAGE, WORKSPACE_FILE, profileDir);
   let settingsHostMode = false;
   let workspaceSearch = false;
@@ -501,7 +530,7 @@ export function patchStatus(
     if (settingsFiles.length === 0) throw new Error('settings bundle not found');
     settingsHostMode = settingsFiles.every((settingsFile) => {
       const s = readFileSync(settingsFile, 'utf8');
-      return !s.includes(SETTINGS_FROM) && !s.includes(SETTINGS_ALPHA_FROM) && s.includes(SETTINGS_TO);
+      return settingsPatched(s);
     });
   } catch { /* 文件缺失按未打处理 */ }
 
@@ -562,7 +591,7 @@ export function applyRemotePatch(
   dshRoot: string,
   profileDir = '',
 ): 'applied' | 'unchanged' | 'missing' {
-  const settingsFiles = findDshBundleFiles(dshRoot, SETTINGS_PACKAGE, SETTINGS_FILE, profileDir);
+  const settingsFiles = findSettingsFiles(dshRoot, profileDir);
   const connectionFiles = findDshBundleFiles(dshRoot, CONNECTION_PACKAGE, CONNECTION_FILE, profileDir);
   if (settingsFiles.length === 0) return 'missing';
   let changed = false;
@@ -589,15 +618,11 @@ export function applyRemotePatch(
   for (const settingsFile of settingsFiles) {
     const s = readFileSync(settingsFile, 'utf8');
     migrateLegacyBackup(settingsFile, s, (original) => {
-      const patched = original
-        .split(SETTINGS_FROM).join(SETTINGS_TO)
-        .split(SETTINGS_ALPHA_FROM).join(SETTINGS_TO);
+      const patched = applySettingsPatch(original);
       return patched === original ? null : patched;
     });
-    if (s.includes(SETTINGS_FROM) || s.includes(SETTINGS_ALPHA_FROM)) {
-      const patched = s
-        .split(SETTINGS_FROM).join(SETTINGS_TO)
-        .split(SETTINGS_ALPHA_FROM).join(SETTINGS_TO);
+    if (settingsNeedsPatch(s)) {
+      const patched = applySettingsPatch(s);
       ensureOriginalBackup(settingsFile, s, patched);
       writeFileSync(settingsFile, patched);
       changed = true;
@@ -698,7 +723,7 @@ export function rollbackPatch(
   dshRoot: string,
   profileDir = '',
 ): 'rolled-back' | 'no-backup' | 'missing' | 'modified' {
-  const settingsFiles = findDshBundleFiles(dshRoot, SETTINGS_PACKAGE, SETTINGS_FILE, profileDir);
+  const settingsFiles = findSettingsFiles(dshRoot, profileDir);
   if (settingsFiles.length === 0) return 'missing';
   const wsFiles = findDshBundleFiles(dshRoot, WORKSPACE_PACKAGE, WORKSPACE_FILE, profileDir);
   const stFiles = findDshBundleFiles(dshRoot, STARTUP_PACKAGE, STARTUP_FILE, profileDir);

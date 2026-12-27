@@ -141,12 +141,13 @@ test('the declared dev range is the 0.2.1 patch line and rejects 0.1.x, 0.2.0, 0
   assert.ok(satisfiesPinnedRange(DSH_PIN, DSH_DEV_RANGE), `${DSH_PIN} must satisfy ${DSH_DEV_RANGE}`);
 });
 
-test('package.json and npm-shrinkwrap use the released 2.7.8 package version', () => {
+test('package.json and npm-shrinkwrap use the 2.7.8 (or fork 2.7.8-sso.N) package version', () => {
   const pkg = JSON.parse(read('package.json')) as { version: string };
   const lock = JSON.parse(read('npm-shrinkwrap.json')) as Lockfile;
-  assert.equal(pkg.version, '2.7.8');
-  assert.equal(lock.version, '2.7.8');
-  assert.equal(lock.packages['']?.version, '2.7.8');
+  // Fork builds are 2.7.8-sso.N; the shrinkwrap root must mirror package.json exactly.
+  assert.match(pkg.version, /^2\.7\.8(-sso\.\d+)?$/);
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages['']?.version, pkg.version);
 });
 
 test('package.json declares every @deepseek-ai/dsh* dev dependency with the pinned dev range', () => {

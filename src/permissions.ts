@@ -544,6 +544,12 @@ export type SubuserPathClass = 'platform' | 'owner-only' | 'ssh' | 'official' | 
 // set (use "none" for nothing), sub-users get official dsh + dsh-passwords + the listed plugin
 // names only; every other plugin surface is treated as owner-only. null = old behaviour.
 let subuserPluginAllow: ReadonlySet<string> | null = null;
+// Parent folder of SSO per-user homes (MCP_SSO_USER_ROOT); '' = SSO homes off.
+let ssoUserRoot = '';
+
+export function setSsoUserRoot(root: string | undefined): void {
+  ssoUserRoot = (root ?? '').trim();
+}
 
 export function setSubuserPluginAllowlist(raw: string | undefined): void {
   const value = (raw ?? '').trim();
@@ -1374,7 +1380,7 @@ export function pathWithin(candidate: string, root: string): boolean {
  */
 /** Allowed folders that are SSO per-user homes (<MCP_SSO_USER_ROOT>/<name>); [] when SSO homes are off. */
 export function ssoHomeFolders(folders: readonly string[]): string[] {
-  const userRoot = (process.env.MCP_SSO_USER_ROOT ?? '').trim();
+  const userRoot = ssoUserRoot;
   if (userRoot === '') return [];
   return folders.filter((f) => f !== '__deny__' && normalizePath(f).replace(/\/[^/]+$/, '') === normalizePath(userRoot));
 }
@@ -1387,7 +1393,7 @@ export function workspaceRegistrationAllowed(
 ): boolean {
   const c = normalizePath(candidate);
   if (c === '' || c === '.' || c === '/') return false;
-  const userRoot = (process.env.MCP_SSO_USER_ROOT ?? '').trim();
+  const userRoot = ssoUserRoot;
   for (const entry of assignedFolders) {
     if (entry === '__deny__') continue;
     if (normalizePath(entry) === c) return true;

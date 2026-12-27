@@ -126,7 +126,7 @@ say(`Node.js v${process.versions.node} ✓`);
 // 支持的补丁线：>=0.2.1-alpha.1 <0.2.2-0（与 src/cli.ts 的运行时门禁同一身份边界）。
 // 0.2.1 的后续预发布（alpha.3/beta/rc）与稳定版共享同一 bundle/wire 契约，仍在窗口内；
 // 0.1.x、0.2.0、0.2.1-alpha.0 以及 0.2.2+ 都不允许打补丁或公开监听，安装器必须同样失败。
-const DSH_SUPPORTED_RANGE = '>=0.2.2-rc.1 <0.2.3-0';
+const DSH_SUPPORTED_RANGE = '>=0.2.1-alpha.1 <0.2.3-0';
 const DSH_SUPPORTED_CORE = '0.2.1';
 const DSH_SUPPORTED_PRERELEASE_FLOOR = ['alpha', '1'];
 const SEMVER_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;

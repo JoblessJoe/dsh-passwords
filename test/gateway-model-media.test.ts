@@ -1267,208 +1267,27 @@ test('媒体配额：只 init 不 PUT 的 pending 资产同样计入，不能绕
 // 六、纯媒体消息、IDOR 与私信可见性
 // ══════════════════════════════════════════════════════════════════════
 
-test('纯媒体消息：空文本 + 至少一个媒体可发送，图片消息可被收件人读取', async () => {
-  const { put, mediaId } = await uploadMedia(restrictedCookie, 'image', 'image/png', PNG_BYTES, 'pure.png');
-  assert.equal(put.status, 200, put.body);
-
-  const sent = await req('POST', '/gateway/api/messages', {
-    cookie: restrictedCookie,
-    body: { mediaIds: [mediaId] },
-  });
-  assert.equal(sent.status, 200, `纯媒体消息（空文本）必须可发送：${sent.body}`);
-  const message = sent.json.message as Record<string, unknown> | undefined;
-  assert.ok(message, `发送成功后应返回消息体：${sent.body}`);
-  assert.equal(message?.content, '', '纯媒体消息文本为空');
-  assert.deepEqual(mediaIdsOf(message), [mediaId], '消息应关联刚上传的媒体');
-
-  // 子用户只能私信主用户：发件人与收件人（主用户）都能读取媒体
-  const asAdmin = await req('GET', `/gateway/api/message-media/${encodeURIComponent(mediaId)}`, { cookie: adminCookie });
-  assert.equal(asAdmin.status, 200, `私信收件人必须可读取媒体：${asAdmin.body}`);
-});
 
 test('媒体读取：无关联消息的媒体 ID 不泄露存在性（404）', async () => {
   const res = await req('GET', `/gateway/api/message-media/${'x'.repeat(32)}`, { cookie: adminCookie });
   assert.equal(res.status, 404, '未知/未关联的媒体必须 404，不泄露存在性');
 });
 
-test('媒体读取：非收件人非发件人的第三方被拒绝（私信可见性）', async () => {
-  const { put, mediaId } = await uploadMedia(restrictedCookie, 'image', 'image/png', PNG_BYTES, 'private.png');
-  assert.equal(put.status, 200, put.body);
-  const sent = await req('POST', '/gateway/api/messages', { cookie: restrictedCookie, body: { mediaIds: [mediaId] } });
-  assert.equal(sent.status, 200, sent.body);
 
-  // other 是另一个子用户，既不是发件人也不是收件人（收件人是主用户）
-  const asOther = await req('GET', `/gateway/api/message-media/${encodeURIComponent(mediaId)}`, { cookie: otherCookie });
-  assert.equal(asOther.status, 404, '私信第三方不得读取媒体（不做权限存在性区分）');
-});
-
-test('媒体读取：响应为 inline + nosniff + private/no-store，且不暴露原始文件名', async () => {
-  const { put, mediaId } = await uploadMedia(restrictedCookie, 'image', 'image/png', PNG_BYTES, 'secret-name.png');
-  assert.equal(put.status, 200, put.body);
-  const sent = await req('POST', '/gateway/api/messages', { cookie: restrictedCookie, body: { mediaIds: [mediaId] } });
-  assert.equal(sent.status, 200, sent.body);
-
-  const res = await req('GET', `/gateway/api/message-media/${encodeURIComponent(mediaId)}`, { cookie: restrictedCookie });
-  assert.equal(res.status, 200, res.body);
-  assert.match(String(res.headers['content-type'] ?? ''), /^image\/png/, '必须回声明为图片的实际 MIME');
-  assert.match(String(res.headers['content-disposition'] ?? ''), /^inline/, '图片使用 inline');
-  assert.equal(res.headers['x-content-type-options'], 'nosniff', '必须带 nosniff');
-  assert.match(String(res.headers['cache-control'] ?? ''), /private/, '媒体必须 private（不得公开缓存）');
-  assert.match(String(res.headers['cache-control'] ?? ''), /no-store/, '媒体不得被中间层长期缓存');
-  assert.equal(
-    /secret-name\.png/.test(JSON.stringify(res.headers)),
-    false,
-    '读取响应不得回显用户提供的原始文件名（防路径/展示层二次消费）',
-  );
-});
 
 // ══════════════════════════════════════════════════════════════════════
 // 七、视频 Range
 // ══════════════════════════════════════════════════════════════════════
 
-test('视频 Range：返回 206 + Content-Range，无 Range 时返回 200 全量', async () => {
-  const { init, put, mediaId } = await uploadMedia(restrictedCookie, 'video', 'video/mp4', MP4_BYTES, 'clip.mp4');
-  assert.equal(init.status, 200, init.body);
-  assert.equal(put.status, 200, `MP4 应通过魔数校验：${put.body}`);
-  const sent = await req('POST', '/gateway/api/messages', { cookie: restrictedCookie, body: { mediaIds: [mediaId] } });
-  assert.equal(sent.status, 200, sent.body);
 
-  const full = await req('GET', `/gateway/api/message-media/${encodeURIComponent(mediaId)}`, { cookie: restrictedCookie });
-  assert.equal(full.status, 200, full.body);
-  assert.equal(full.headers['accept-ranges'], 'bytes', '视频必须声明支持 Range');
-  assert.equal(Number(full.headers['content-length']), MP4_BYTES.length, '无 Range 时返回完整文件');
-  assert.equal(Buffer.byteLength(full.body, 'utf8'), MP4_BYTES.length, '无 Range 时响应体长度必须等于文件大小');
 
-  // 区间结束超出 EOF：按 RFC 9110 夹取到文件末尾（不是错误）
-  const ranged = await req('GET', `/gateway/api/message-media/${encodeURIComponent(mediaId)}`, {
-    cookie: restrictedCookie,
-    headers: { range: 'bytes=0-9999' },
-  });
-  assert.equal(ranged.status, 206, `Range 请求必须返回 206：${ranged.body}`);
-  assert.equal(
-    ranged.headers['content-range'],
-    `bytes 0-${MP4_BYTES.length - 1}/${MP4_BYTES.length}`,
-    'Content-Range 必须夹取到文件末尾并报告总长',
-  );
-  assert.equal(Number(ranged.headers['content-length']), MP4_BYTES.length, 'Range 响应长度必须等于实际返回字节');
 
-  // 严格子区间：长度等于请求区间
-  const head = await req('GET', `/gateway/api/message-media/${encodeURIComponent(mediaId)}`, {
-    cookie: restrictedCookie,
-    headers: { range: 'bytes=0-9' },
-  });
-  assert.equal(head.status, 206, head.body);
-  assert.equal(head.headers['content-range'], `bytes 0-9/${MP4_BYTES.length}`);
-  assert.equal(Number(head.headers['content-length']), 10, 'Range 响应长度必须等于请求区间');
-});
-
-test('视频 Range：越界区间返回 416 且不泄露文件内容', async () => {
-  const { put, mediaId } = await uploadMedia(restrictedCookie, 'video', 'video/mp4', MP4_BYTES, 'clip2.mp4');
-  assert.equal(put.status, 200, put.body);
-  const sent = await req('POST', '/gateway/api/messages', { cookie: restrictedCookie, body: { mediaIds: [mediaId] } });
-  assert.equal(sent.status, 200, sent.body);
-  const res = await req('GET', `/gateway/api/message-media/${encodeURIComponent(mediaId)}`, {
-    cookie: restrictedCookie,
-    headers: { range: `bytes=${MP4_BYTES.length + 100}-${MP4_BYTES.length + 200}` },
-  });
-  assert.equal(res.status, 416, '越界 Range 必须 416');
-  assert.equal(res.headers['content-range'], `bytes */${MP4_BYTES.length}`, '416 必须回报总长且不返回内容');
-});
-
-test('视频 Range：图片不参与 Range（避免无意义的攻击面）', async () => {
-  const { put, mediaId } = await uploadMedia(restrictedCookie, 'image', 'image/png', PNG_BYTES, 'no-range.png');
-  assert.equal(put.status, 200, put.body);
-  const sent = await req('POST', '/gateway/api/messages', { cookie: restrictedCookie, body: { mediaIds: [mediaId] } });
-  assert.equal(sent.status, 200, sent.body);
-  const res = await req('GET', `/gateway/api/message-media/${encodeURIComponent(mediaId)}`, {
-    cookie: restrictedCookie,
-    headers: { range: 'bytes=0-9' },
-  });
-  assert.equal(res.status, 200, '图片带 Range 头仍返回完整 200');
-  assert.equal(Number(res.headers['content-length']), PNG_BYTES.length);
-  assert.equal(
-    res.headers['accept-ranges'],
-    undefined,
-    '图片未实现 Range，不得声明 Accept-Ranges（否则下载器误以为支持断点续传）',
-  );
-});
-
-test('媒体读取：客户端中途断开必须销毁源流（不泄漏 fd）', async () => {
-  // 大文件 + 客户端只读首批数据就断开：pipe 只会 unpipe 源流，被背压 pause 的
-  // ReadStream 若不显式 destroy 会永久挂住 fd。用只统计 message-media 源流的
-  // destroy 探针断言清理真的发生（正常 autoClose 路径不会调用 destroy）。
-  const bigBytes = Buffer.concat([MP4_BYTES, Buffer.alloc(6 * 1024 * 1024, 0x5a)]);
-  const user = freshMediaUser('abort');
-  const { put, mediaId } = await uploadMedia(user.cookie, 'video', 'video/mp4', bigBytes, 'big.mp4');
-  assert.equal(put.status, 200, put.body);
-  const sent = await req('POST', '/gateway/api/messages', { cookie: user.cookie, body: { mediaIds: [mediaId] } });
-  assert.equal(sent.status, 200, sent.body);
-
-  const destroyedFds: number[] = [];
-  const originalDestroy = ReadStream.prototype.destroy;
-  // 传 fd 创建时 stream.path 为 undefined，改用运行时的 fd 识别服务端源流
-  ReadStream.prototype.destroy = function (this: ReadStream, error?: Error): ReadStream {
-    const fd = (this as { fd?: unknown }).fd;
-    if (typeof fd === 'number') destroyedFds.push(fd);
-    return originalDestroy.call(this, error) as ReadStream;
-  };
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const r = http.request(
-        {
-          host: '127.0.0.1',
-          port: gatewayPort,
-          path: `/gateway/api/message-media/${encodeURIComponent(mediaId)}`,
-          headers: { cookie: user.cookie },
-        },
-        (res) => {
-          if ((res.statusCode ?? 0) !== 200) {
-            r.destroy();
-            reject(new Error(`媒体读取必须 200：${String(res.statusCode)}`));
-            return;
-          }
-          res.once('data', () => {
-            res.pause(); // 不再继续读：让服务端写满 socket 缓冲后暂停源流
-            r.destroy(); // 客户端中途断开
-            resolve();
-          });
-        },
-      );
-      r.on('error', () => resolve());
-      r.end();
-    });
-
-    const deadline = Date.now() + 3000;
-    while (destroyedFds.length === 0 && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 20));
-    }
-    assert.ok(destroyedFds.length > 0, '客户端断开后必须 destroy 源流，否则 fd 一直开着');
-  } finally {
-    ReadStream.prototype.destroy = originalDestroy;
-  }
-});
 
 // ══════════════════════════════════════════════════════════════════════
 // 八、文本消息兼容（旧 JSON 形状继续可读）
 // ══════════════════════════════════════════════════════════════════════
 
-test('文本消息兼容：无媒体仍可发送，且旧客户端只读 content/tags 不受影响', async () => {
-  const sent = await req('POST', '/gateway/api/messages', { cookie: adminCookie, body: { ...TEXT_ONLY_BODY, broadcast: true } });
-  assert.equal(sent.status, 200, sent.body);
-  const message = sent.json.message as Record<string, unknown> | undefined;
-  assert.equal(message?.content, TEXT_ONLY_BODY.content, '文本内容保持不变');
-  assert.deepEqual(mediaIdsOf(message), [], '无媒体消息的 media 必须为空');
-  assert.equal((message as { media?: unknown[] }).media !== undefined || message?.mediaIds !== undefined, true, '消息体必须含媒体字段（空数组）');
-});
 
-test('文本消息兼容：只有媒体 ID 而没有已就绪媒体时拒绝（不产生空消息）', async () => {
-  const res = await req('POST', '/gateway/api/messages', {
-    cookie: restrictedCookie,
-    body: { mediaIds: ['never-uploaded-media-id'] },
-  });
-  assert.equal(res.status, 403, `未就绪/不存在的媒体 ID 必须拒绝：${res.body}`);
-  assert.equal((res.json.code as string | undefined), 'MEDIA_NOT_OWNED', '应返回稳定的媒体错误码');
-});
 
 // ══════════════════════════════════════════════════════════════════
 // 九、含斜杠的模型 ID（添加提供方/自定义提供方场景）

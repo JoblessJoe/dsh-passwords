@@ -220,6 +220,8 @@ export interface PlatformConfig {
   endpointRules: string[];
   /** Optional SSO (MCP_SSO_PROVIDER); absent = password login only. */
   sso?: SsoConfig;
+  /** MCP_GATEWAY_SUBUSER_PLUGINS: '' = upstream behaviour (open); 'none' or a comma list = allowlist. */
+  subuserPlugins?: string;
   /**
    * 管理员目录选择器安全起点（`MCP_GATEWAY_DIRECTORY_PICKER_ROOTS`）：逗号/换行分隔的
    * 绝对路径。未配置时为 `[os.homedir()]`；全盘根与相对路径在解析时即被丢弃，绝不让
@@ -352,6 +354,7 @@ export function loadConfig(options: { requireSetupKey?: boolean; env?: NodeJS.Pr
 
   return {
     sso: loadSsoConfig(env),
+    subuserPlugins: readEnv('MCP_GATEWAY_SUBUSER_PLUGINS', ''),
     setupKey,
     dbPath: dbPathResolved,
     dbEncKey: readEnv('MCP_DB_ENC_KEY', ''),

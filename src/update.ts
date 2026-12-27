@@ -153,15 +153,33 @@ export function deploymentEnvFileRelativeEntry(deploymentRoot: string, configure
   return relative;
 }
 
-/** 版本号比较：'v2.6.0' / '2.5.10' → 数字逐级比较；格式非法返回 null */
+/** Version compare: 'v2.6.0' / '2.5.10' / '2.7.8-sso.13'. A release ranks above its prereleases. Invalid → null. */
 export function compareVersions(a: string, b: string): number | null {
-  const pa = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(a.trim());
-  const pb = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(b.trim());
+  const re = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+  const pa = re.exec(a.trim());
+  const pb = re.exec(b.trim());
   if (!pa || !pb) return null;
   for (let i = 1; i <= 3; i++) {
     const x = Number(pa[i]);
     const y = Number(pb[i]);
     if (x !== y) return x < y ? -1 : 1;
+  }
+  if (pa[4] === undefined && pb[4] === undefined) return 0;
+  if (pa[4] === undefined) return 1;
+  if (pb[4] === undefined) return -1;
+  const ia = pa[4].split('.');
+  const ib = pb[4].split('.');
+  for (let i = 0; i < Math.max(ia.length, ib.length); i++) {
+    const x = ia[i];
+    const y = ib[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny) { if (Number(x) !== Number(y)) return Number(x) < Number(y) ? -1 : 1; }
+    else if (nx) return -1;
+    else if (ny) return 1;
+    else if (x !== y) return x < y ? -1 : 1;
   }
   return 0;
 }
@@ -586,6 +604,9 @@ export class UpdateEngine {
   private autoUpdateEnabled(): boolean {
     const raw = this.env.MCP_DSH_AUTO_UPDATE?.trim().toLowerCase() ?? '';
     if (raw === '0' || raw === 'false' || raw === 'no') return false;
+    // Fork: the update source is the upstream npm package, which would replace this fork
+    // with the unmodified upstream build. Auto-update is therefore opt-in, never the default.
+    if (raw !== '1' && raw !== 'true' && raw !== 'yes') return false;
     return this.db.getSetting('auto_update_enabled') !== '0';
   }
 

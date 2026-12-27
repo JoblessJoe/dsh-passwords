@@ -108,6 +108,7 @@ function setupDocker(root: string, autoEnabled: boolean, nowRef: { value: number
   const engine = new UpdateEngine(config(path.join(root, 'platform.db')), db, ops, {
     installRoot: root,
     env: {
+      MCP_DSH_AUTO_UPDATE: '1',
       DSH_PASSWORDS_RUNTIME: 'docker',
       MCP_DSH_DOCKER_COMPOSE_DIR: composeDir,
       DSH_HOME: path.join(root, 'dsh-home'),
@@ -184,7 +185,7 @@ function setup(root: string, autoEnabled: boolean, nowRef: { value: number }, re
   };
   const db = store();
   db.setSetting('auto_update_enabled', autoEnabled ? '1' : '0');
-  const engine = new UpdateEngine(config(path.join(root, 'data', 'platform.db'), restartService), db, ops, { installRoot: root, env: { DSH_PASSWORDS_RUNTIME: 'git', DSH_HOME: dshHome, DSH_PASSWORDS_ENV_FILE: envFile, ...extraEnv }, inPlaceDeploymentSwap });
+  const engine = new UpdateEngine(config(path.join(root, 'data', 'platform.db'), restartService), db, ops, { installRoot: root, env: { MCP_DSH_AUTO_UPDATE: '1', DSH_PASSWORDS_RUNTIME: 'git', DSH_HOME: dshHome, DSH_PASSWORDS_ENV_FILE: envFile, ...extraEnv }, inPlaceDeploymentSwap });
   return { engine, db, ops, calls, restarts: () => restarts, setRestartAllowed: (allowed: boolean) => { restartAllowed = allowed; } };
 }
 
@@ -202,7 +203,8 @@ test('update apply maps NOT_READY to an actionable 422 instead of HTTP 409', () 
 // 断言集中在升级必须保留的部署状态与 profile 指向，绝不声称为真实 npm/远程验收。
 test('2.7.7 → 本地 package 版本固定部署升级：保留 .env、打开中的数据库句柄与 profile，并替换旧程序', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'dshpw-update-'));
-  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  // Fixed upstream release number: the engine only accepts X.Y.Z (fork builds are 2.7.8-sso.N).
+  const pkg = { version: '2.7.8' };
   // 升级链方向必须是 2.7.7 < 本地版本，且本地版本是 X.Y.Z 形态（compareVersions 只接受该形态）。
   assert.equal(compareVersions(pkg.version, '2.7.7'), 1, `本地版本 ${pkg.version} 必须高于 2.7.7`);
   const dbFile = path.join(root, 'data', 'platform.db');
@@ -746,7 +748,8 @@ test('Issue #33：profile 注册失败时固定部署替换回滚旧程序并保
 // 必须回滚到 2.7.7 旧程序、保留 .env/data，并如实用旧 profile 重注册（不谎报升级成功）。
 test('2.7.7 → 本地版本升级时 profile 注册失败：回滚旧程序、保留 .env/data、二次注册旧 profile', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'dshpw-update-'));
-  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  // Fixed upstream release number: the engine only accepts X.Y.Z (fork builds are 2.7.8-sso.N).
+  const pkg = { version: '2.7.8' };
   assert.equal(compareVersions(pkg.version, '2.7.7'), 1, `本地版本 ${pkg.version} 必须高于 2.7.7`);
   try {
     const now = { value: 1_000_000 };
@@ -1090,7 +1093,7 @@ test('docker update without compose directory is manual-only', async () => {
       restartWebService: async () => ({ ok: false, message: 'must not restart' }),
       log: () => {},
     };
-    const engine = new UpdateEngine(config(path.join(root, 'platform.db')), db, ops, { installRoot: root, env: { DSH_PASSWORDS_RUNTIME: 'docker' } });
+    const engine = new UpdateEngine(config(path.join(root, 'platform.db')), db, ops, { installRoot: root, env: { MCP_DSH_AUTO_UPDATE: '1', DSH_PASSWORDS_RUNTIME: 'docker' } });
     await engine.checkNow();
     const result = await engine.applyNow();
     assert.equal(result.code, 'MANUAL_ONLY');
@@ -1208,5 +1211,14 @@ test('update engine start is idempotent and dispose keeps it stopped', () => {
     } finally {
       globalThis.setInterval = originalSetInterval;
     }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('fork: automatic update is opt-in via MCP_DSH_AUTO_UPDATE and never on by default', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'dshpw-update-optin-'));
+  try {
+    const now = { value: 1_000_000 };
+    const { engine } = setup(root, true, now, true, 'dsh-web', { MCP_DSH_AUTO_UPDATE: '' });
+    assert.equal(engine.status().autoUpdateEnabled, false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

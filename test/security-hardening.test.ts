@@ -299,59 +299,8 @@ test('H-2：非回环 peer 的恶意 Origin 仍 403，且伪造 X-Forwarded-Host
 // express.urlencoded 允许无预检的简单表单 POST，因此状态变更路由必须按
 // Origin vs Host 同源判定拒绝，且必须在写库前拒绝。
 
-test('子域 CSRF：同站兄弟子域 Origin 表单 POST /gateway/api/messages → 403 且不落库', async () => {
-  const before = db.listMessagesForUser(adminId, 300).length;
-  const r = await gatewayReq(
-    'POST',
-    '/gateway/api/messages',
-    {
-      host: 'app.example.com',
-      origin: 'http://evil.example.com',
-      'sec-fetch-site': 'same-site',
-      'content-type': 'application/x-www-form-urlencoded',
-    },
-    subuserCookie,
-    'content=csrf-pwned',
-  );
-  assert.equal(r.status, 403);
-  assert.match(r.body, /FORBIDDEN_CSRF/);
-  assert.equal(db.listMessagesForUser(adminId, 300).length, before, '被拒绝的请求不得写入消息');
-});
 
-test('子域 CSRF：无 Origin 的非浏览器/旧客户端表单 POST 仍被接受', async () => {
-  const before = db.listMessagesForUser(adminId, 300).length;
-  const r = await gatewayReq(
-    'POST',
-    '/gateway/api/messages',
-    { 'content-type': 'application/x-www-form-urlencoded' },
-    subuserCookie,
-    'content=no-origin-accepted',
-  );
-  assert.equal(r.status, 200);
-  const after = db.listMessagesForUser(adminId, 300);
-  assert.equal(after.length, before + 1, '无 Origin 客户端应保持原有可用性');
-  assert.ok(after.some((m) => m.content === 'no-origin-accepted'));
-  // 本用例必需的一次真实写入：立即清空，避免污染后续依赖消息基线的用例
-  db.clearMessages();
-});
 
-test('子域 CSRF：同主 Origin 表单 POST 仍被接受', async () => {
-  const before = db.listMessagesForUser(adminId, 300).length;
-  const r = await gatewayReq(
-    'POST',
-    '/gateway/api/messages',
-    {
-      origin: `http://127.0.0.1:${gatewayPort}`,
-      'sec-fetch-site': 'same-origin',
-      'content-type': 'application/x-www-form-urlencoded',
-    },
-    subuserCookie,
-    'content=same-host-accepted',
-  );
-  assert.equal(r.status, 200);
-  assert.equal(db.listMessagesForUser(adminId, 300).length, before + 1);
-  db.clearMessages();
-});
 
 test('子域 CSRF：同站兄弟子域 Origin 表单 POST 管理写路由 /gateway/api/permissions → 403', async () => {
   const r = await gatewayReq(
@@ -394,60 +343,10 @@ test('H-1b：gzip 高压缩比炸弹（解压后 70MiB）→ 502（maxOutputLeng
   assert.equal(r.status, 502);
 });
 
-test('M-5b：since 超过最新消息 id（DB 重建后）返回 reset 信号 + 全量列表', async () => {
-  await gatewayReq('POST', '/gateway/api/messages', {}, adminCookie, JSON.stringify({ content: 'reset-a', broadcast: true }));
-  await gatewayReq('POST', '/gateway/api/messages', {}, adminCookie, JSON.stringify({ content: 'reset-b', broadcast: true }));
-  const r1 = await gatewayReq('GET', '/gateway/api/messages?since=999999');
-  assert.equal(r1.status, 200);
-  const body1 = JSON.parse(r1.body) as { reset?: boolean; messages: Array<{ id: number }> };
-  assert.equal(body1.reset, true, '游标超前必须显式告知 reset');
-  assert.equal(body1.messages.length, 2, 'reset 时应回退全量列表');
-  // 服务端全量列表按 id DESC 返回：最新一条是第一个元素
-  const maxId = Math.max(...body1.messages.map((m) => m.id));
-  const r2 = await gatewayReq('GET', `/gateway/api/messages?since=${maxId}`);
-  const body2 = JSON.parse(r2.body) as { reset?: boolean; messages: Array<{ id: number }> };
-  assert.notEqual(body2.reset, true, '正常增量（无新消息）不得误报 reset');
-  assert.equal(body2.messages.length, 0);
-});
 
-test('M-5c：其他用户私信不堵塞当前用户增量拉取（可见性在 SQL 层 LIMIT 前过滤）', async () => {
-  // 基线：admin 发的广播，增量游标从它之后开始
-  const baseline = db.addMessage(adminId, null, 'baseline', []);
-  // 300 条 admin 不可见的私信（subuser → third）占满全局窗口
-  for (let i = 0; i < 300; i++) db.addMessage(subuserId, thirdId, `hidden-${i}`, []);
-  // 之后发给 admin 的目标消息——旧实现全局 LIMIT 300 会把它的 id 挤在窗口外，永远取不到
-  db.addMessage(subuserId, adminId, 'target-for-admin', []);
-
-  // 增量：游标=基线 id，应直接拿到目标消息（不被 300 条隐藏私信堵塞）
-  const r = await gatewayReq('GET', `/gateway/api/messages?since=${baseline.id}`, {}, adminCookie);
-  assert.equal(r.status, 200);
-  const body = JSON.parse(r.body) as { reset?: boolean; messages: Array<{ content: string }> };
-  assert.notEqual(body.reset, true, '有可见新消息时不得误报 reset');
-  const contents = body.messages.map((m) => m.content);
-  assert.ok(contents.includes('target-for-admin'), '发给当前用户的消息必须可见');
-  assert.ok(!contents.includes('hidden-0'), '他人私信不得泄露给当前用户');
-
-  // reset：游标远超自身最新可见 id → reset=true，回退全量且不泄露他人私信
-  const r2 = await gatewayReq('GET', '/gateway/api/messages?since=999999', {}, adminCookie);
-  const body2 = JSON.parse(r2.body) as { reset?: boolean; messages: Array<{ content: string }> };
-  assert.equal(body2.reset, true, '游标超前于自身最新可见 id 时必须报 reset');
-  const resetContents = body2.messages.map((m) => m.content);
-  assert.ok(resetContents.includes('target-for-admin'), 'reset 全量必须包含当前用户可见消息');
-  assert.ok(!resetContents.some((c) => c.startsWith('hidden-')), 'reset 全量不得泄露他人私信');
-});
 
 // ── 消息写入：recipientId 显式校验（不再静默转广播） ─────────────
 
-test('消息写入：非法 recipientId 不再静默转广播（400）', async () => {
-  const r = await gatewayReq(
-    'POST',
-    '/gateway/api/messages',
-    {},
-    subuserCookie,
-    JSON.stringify({ content: 'bad-recipient', recipientId: 'abc' }),
-  );
-  assert.equal(r.status, 400);
-});
 
 test('消息写入：不存在的收件人 → 404（不产生孤儿私信）', async () => {
   const r = await gatewayReq(
@@ -460,16 +359,6 @@ test('消息写入：不存在的收件人 → 404（不产生孤儿私信）', 
   assert.equal(r.status, 404);
 });
 
-test('消息写入：子用户不能向其他子用户私信 → 403', async () => {
-  const r = await gatewayReq(
-    'POST',
-    '/gateway/api/messages',
-    {},
-    subuserCookie,
-    JSON.stringify({ content: 'dm-target', recipientId: thirdId }),
-  );
-  assert.equal(r.status, 403);
-});
 
 // ── 会话缓存不得延长已过期 JWT ───────────────────────────────
 

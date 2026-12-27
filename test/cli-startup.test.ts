@@ -135,7 +135,7 @@ test('gateway refuses startup when the DSH manifest is corrupt or missing (fail 
   }
 });
 
-// The support window is the single patch line `>=0.2.1-alpha.1 <0.2.2-0`; the accepted
+// The support windows are `>=0.2.1-alpha.1 <0.2.2-0` and (fork) `>=0.2.2-rc.1 <0.2.3-0`; the accepted
 // identities are the reviewed alpha.1 pin, the later 0.2.1 prereleases, and the stable
 // 0.2.1 release. Build metadata and multi-identifier prereleases must not let an accepted
 // identity slip past the downstream Cookie-bridge gate either.
@@ -154,6 +154,11 @@ test('supported 0.2.1 patch-line variants pass the version gate and then require
     '0.2.1-alpha.1+build.9',
     '0.2.1+build.1',
     '0.2.1',
+    // fork: the 0.2.2 line from rc.1
+    '0.2.2-rc.1',
+    '0.2.2-rc.2',
+    '0.2.2-rc.1+build.3',
+    '0.2.2',
   ];
   for (const version of versions) {
     const root = mkdtempSync(path.join(tmpdir(), 'dshpw-cli-021-'));
@@ -205,9 +210,9 @@ test('retired and out-of-window DSH lines are rejected before patching or openin
     '0.2.1-alpha',
     '0.2.1-alpha.0',
     '0.2.1-0',
-    '0.2.2-rc.1',
-    '0.2.2',
     '0.2.2-alpha.1',
+    '0.2.2-rc.0',
+    '0.2.3-rc.1',
     '0.3.0-alpha.1',
   ];
   const blocker = createServer();

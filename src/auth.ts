@@ -308,6 +308,7 @@ export class AuthService {
       });
       await this.db.audit('sso_provision', { username, ip: meta.ip, userAgent: meta.userAgent, detail: `folder=${home}` });
     }
+    if (this.db.getPermissions(user.id)?.banned === true) return null;
     await this.db.touchLogin(user.id);
     await this.db.audit('login_success', { username, ip: meta.ip, userAgent: meta.userAgent, detail: 'sso' });
     const token = jwt.sign(
