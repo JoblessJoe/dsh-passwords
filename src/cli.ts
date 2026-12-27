@@ -144,8 +144,8 @@ const SEMVER_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?
  * public listener. Every accepted identity is still subject to the settings-host-mode
  * and authenticated Cookie-bridge gate below; no prerelease is silently exempted.
  */
-const DSH_SUPPORTED_CORE = '0.2.1';
-const DSH_SUPPORTED_PRERELEASE_FLOOR = ['alpha', '1'] as const;
+const DSH_SUPPORTED_CORE = '0.2.2';
+const DSH_SUPPORTED_PRERELEASE_FLOOR = ['rc', '1'] as const;
 
 /**
  * SemVer 2.0.0 prerelease precedence: numeric identifiers rank below alphanumeric

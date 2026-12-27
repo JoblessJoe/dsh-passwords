@@ -334,31 +334,16 @@ function parseAcceptLanguage(header: string | null | undefined): string | null {
 }
 
 /** 解析网关页面语言：?lang → cookie → dsh 设置 → 浏览器语言 → zh */
-export function resolveGatewayLang(input: {
+export function resolveGatewayLang(_input: {
   queryLang?: unknown;
   cookieLang?: string | null;
   acceptLanguage?: string | null;
 }): Lang {
-  const pick = (value: unknown): Lang | null =>
-    typeof value === 'string' && (value === 'zh' || value === 'en') ? value : null;
-  return (
-    pick(input.queryLang) ??
-    pick(input.cookieLang) ??
-    readDshLocalePreference() ??
-    pick(parseAcceptLanguage(input.acceptLanguage)) ??
-    'zh'
-  );
+  // English-only fork: UI language is fixed.
+  return 'en';
 }
 
 /** 解析 CLI 语言：LANG / LC_ALL / LC_MESSAGES 以 en 开头 → en，否则 zh */
 export function resolveCliLang(): Lang {
-  // POSIX 优先级：LC_ALL > LC_MESSAGES > LANG
-  for (const key of ['LC_ALL', 'LC_MESSAGES', 'LANG']) {
-    const value = process.env[key];
-    if (typeof value !== 'string' || value === '') continue;
-    const lower = value.toLowerCase();
-    if (lower.startsWith('en')) return 'en';
-    if (lower.startsWith('zh')) return 'zh';
-  }
-  return 'zh';
+  return 'en';
 }

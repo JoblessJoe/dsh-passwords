@@ -65,7 +65,7 @@ export interface DownloadText {
 export const downloadText: DownloadText = (() => {
   const dict =
     typeof navigator !== 'undefined' && typeof navigator.language === 'string' &&
-    navigator.language.toLowerCase().startsWith('zh')
+    false
       ? zh
       : en;
   return {

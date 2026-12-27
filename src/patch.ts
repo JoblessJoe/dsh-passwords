@@ -193,7 +193,7 @@ function findDshBundleFile(dshRoot: string, packageName: string, relativePath: s
   // dsh 的公开 package name，但不会复制到 dshRoot/node_modules 下的发布包目录。
   // 只加入已确认的源码目录映射，不做模糊递归搜索，避免补丁打到错误同名文件。
   const workspacePath: Record<string, string> = {
-    [SETTINGS_PACKAGE]: path.join('packages', 'client', 'ui-settings'),
+    [SETTINGS_PACKAGE]: path.join('packages', 'client', 'ui-settings-general'),
     [WORKSPACE_PACKAGE]: path.join('packages', 'client', 'ui-workspace'),
     [STARTUP_PACKAGE]: path.join('packages', 'bundle', 'web-app'),
     [CONNECTION_PACKAGE]: path.join('packages', 'client', 'connection'),
@@ -206,7 +206,7 @@ function findDshBundleFile(dshRoot: string, packageName: string, relativePath: s
   return null;
 }
 
-const SETTINGS_PACKAGE = '@deepseek-ai/dsh-client-ui-settings';
+const SETTINGS_PACKAGE = '@deepseek-ai/dsh-client-ui-settings-general';
 const SETTINGS_FILE = path.join('lib', 'client.js');
 
 const WORKSPACE_PACKAGE = '@deepseek-ai/dsh-client-ui-workspace';
@@ -345,8 +345,8 @@ const SETTINGS_FROM = 'connection.isLoopback ? "host" : "memory"';
 // DSH 0.1.2 alpha/rc releases moved the loopback fact from the old connection
 // service to the Remote Host facts. Keep this as a distinct anchor: absence of
 // the legacy string alone must never be treated as a successful remote patch.
-const SETTINGS_ALPHA_FROM = 'ctx.remote.$host.isLoopback ? "host" : "memory"';
-const SETTINGS_TO = '"host"';
+const SETTINGS_ALPHA_FROM = 'ctx.remote.$host.isLoopback ? new SettingsDocumentStore';
+const SETTINGS_TO = 'true ? new SettingsDocumentStore';
 
 // dsh 上游行为：搜索 query 非空时点击侧栏外只 blur 不收起——无结果时
 // 「无匹配会话」死状态会永久滞留侧栏（打开设置/卡片等任何点击都无法消除，

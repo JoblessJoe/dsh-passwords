@@ -87,7 +87,7 @@ export const pickerText: PickerText = (() => {
   const zhLang =
     typeof navigator !== 'undefined' &&
     typeof navigator.language === 'string' &&
-    navigator.language.toLowerCase().startsWith('zh');
+    false;
   const dict = zhLang ? zh : en;
   return {
     del: dict.pickerDel,
