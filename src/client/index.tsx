@@ -18,7 +18,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots';
 
 import { DshPasswordsCard } from './card';
 import { DshPasswordsSection } from './section';
-import { ChatLauncher } from './chat';
 import { TokenReporter } from './token';
 import { startPickerDelete } from './picker-delete';
 import { startFileDownload } from './file-download';
@@ -223,18 +222,7 @@ export function apply(ctx: ClientContext): void {
     ),
   );
 
-  // 全局聊天入口：左下角圆形按钮 + 居中弹窗（shell.overlay 槽，root 作用域）
-  ctx.slots.inject('shell.overlay', () =>
-    ctx.slots.register(
-      {
-        name: 'shell.overlay',
-        id: 'dsh-passwords-chat',
-        order: 100,
-        locale: 'dshpw',
-      },
-      ChatLauncher,
-    ),
-  );
+  // Chat launcher removed in this fork (no in-app messaging).
 
   // 不可见 token 上报器：会话作用域（conversation.composer.dock 供应 useProjection），
   // 读取 dsh 的 tokenUsage 投影并把增量上报给密码门，用于子用户每小时 token 配额。

@@ -223,7 +223,6 @@ import { createSsoProvider } from './sso/index.js';
 import { t, resolveGatewayLang, type Lang } from './i18n.js';
 import { isContainerRuntime, type UpdateEngine } from './update.js';
 import { registerMediaRoutes } from './media.js';
-import { registerMessageRoutes } from './messages.js';
 import { registerAdminRoutes } from './admin.js';
 import { createSandboxApplier, registerProxyRoutes } from './proxy.js';
 import { SseFrameBuffer } from './sse-frames.js';
@@ -3724,16 +3723,8 @@ export function createGatewayServer(
   });
 
   // ── 留言 / 消息 / SSE 路由（见 src/messages.ts）────────────────────────
-  const messageRoutes = registerMessageRoutes(app, {
-    db,
-    apiAuth,
-    jsonBody,
-    chatMediaAllowed: mediaRoutes.chatMediaAllowed,
-    nullableInt,
-    stringArray,
-    // 聊天 SSE 与 WS 同口径登记撤销：封禁/登出/删号/改密/权限变更立即断开。
-    registerRevocableClient: registerUserWebSocketClient,
-  });
+  // Messaging removed in this fork: no /gateway/api/messages routes.
+  const messageRoutes = { sweep(): void {} };
 
   // ── 认证门卫：非 /gateway 请求必须带有效会话 ─────────────────
   // 路径先用 WHATWG URL 规范化（. / .. / %2e%2e 均被归一），再做前缀判断——
