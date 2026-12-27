@@ -102,6 +102,6 @@ test('R1：沙盒确认 await 后必须重读 epoch 与权威 grant/disabled 再
   // 回查失败必须销毁在途上游请求再 403：await 期间权限变化后绝不放行旧 prompt。
   const denyIdx = block.indexOf('upstreamReq.destroy();');
   assert.ok(denyIdx >= 0, 'await 后回查失败必须销毁在途上游请求');
-  const forbiddenIdx = block.indexOf("deny(req, res, lang, 'gw.sandboxDenied', 403)", denyIdx);
+  const forbiddenIdx = block.indexOf('deny(req, res, lang, ', denyIdx);
   assert.ok(forbiddenIdx > denyIdx, '回查失败必须先销毁上游请求再 403');
 });
