@@ -516,7 +516,9 @@ export function isOfficialRootPath(pathname: string): boolean {
   if (pathname === '/' || pathname === '/index.html' || pathname === '/favicon.ico') return true;
   if (pathname === '/open-in-app/apps' || pathname === '/open-in-app/open' || OFFICIAL_OPEN_IN_APP_ICON_RE.test(pathname)) return true;
   if (pathname.startsWith('/assets/')) return true;
-  if (pathname === '/plugins' || pathname.startsWith('/plugins/')) return true;
+  // /plugins/<name> (client bundle) and /plugins/events are host routes; /plugins/<name>/<more> is
+  // that plugin's own data route, so it is classified as a plugin surface below.
+  if (pathname === '/plugins' || /^\/plugins\/[^/]+\/?$/.test(pathname)) return true;
   return OFFICIAL_ROOT_STATIC_EXT_RE.test(pathname);
 }
 
@@ -557,7 +559,8 @@ export function subuserPluginDenied(name: string): boolean {
 
 function pluginNameOfPath(pathname: string): string {
   const parts = pathname.split('/').filter(Boolean);
-  return (parts[0] === 'api' ? parts[1] : parts[0]) ?? '';
+  const head = parts[0] === 'api' ? parts.slice(1) : parts;
+  return (head[0] === 'plugins' ? head[1] : head[0]) ?? '';
 }
 
 /**
