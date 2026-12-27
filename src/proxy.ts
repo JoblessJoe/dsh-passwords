@@ -1296,6 +1296,16 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 if (!authorizedLocation(value.home) && fallbackRoot !== undefined) value.home = fallbackRoot;
                 if (!authorizedLocation(value.path) && fallbackRoot !== undefined &&
                     !navigableEntry(value.path)) value.path = fallbackRoot;
+                // SSO per-user home: show the user only their own folder. Trim breadcrumbs and
+                // entries to the home subtree, and pull the current path/home back inside it.
+                const ssoHomes = ssoHomeFolders(filter.injectRoots);
+                if (ssoHomes.length > 0) {
+                  const inHome = (candidate: string): boolean => ssoHomes.some((h) => pathWithin(candidate, h));
+                  value.crumbs = (value.crumbs as unknown[]).filter((crumb) => isPlainJsonRecord(crumb) && typeof crumb.path === 'string' && inHome(crumb.path));
+                  value.entries = (value.entries as unknown[]).filter((entry) => isPlainJsonRecord(entry) && typeof entry.path === 'string' && inHome(entry.path));
+                  if (!inHome(value.path)) value.path = ssoHomes[0]!;
+                  if (!inHome(value.home)) value.home = ssoHomes[0]!;
+                }
                 if (filter.showRoots) {
                   const existing = new Set((value.entries as unknown[]).filter(isPlainJsonRecord)
                     .map((entry) => typeof entry.path === 'string' ? normalizePath(entry.path) : ''));
