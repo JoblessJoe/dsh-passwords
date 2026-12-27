@@ -46,6 +46,7 @@ import {
   dynamicPluginRootPath,
   OFFICIAL_API_NAMESPACES,
   isSubuserBlockedRemoteEndpoint,
+  subuserPluginDenied,
   isSubuserBlockedApiPath,
   clientConnectionArgs,
   collectAuthorizedSessionIds,
@@ -4024,6 +4025,10 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 }
                 // 普通扩展端点按通用姿态透明转发，未知官方端点 fail-closed。
                 const namespace = frame.endpoint.split('/')[0] ?? '';
+                if (!officialTerminalAllowed && !OFFICIAL_API_NAMESPACES.has(namespace) && subuserPluginDenied(namespace)) {
+                  rejectLogicalStream(frame.streamId, 'gateway/forbidden', 'Remote endpoint is not available for this user');
+                  return;
+                }
                 if (!remoteMuxStreamEndpoints.has(frame.endpoint) && OFFICIAL_API_NAMESPACES.has(namespace)) {
                   rejectLogicalStream(frame.streamId, 'gateway/forbidden', 'Remote endpoint is not available for this user');
                   return;

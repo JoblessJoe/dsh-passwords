@@ -536,6 +536,30 @@ export function isOfficialRootPath(pathname: string): boolean {
  */
 export type SubuserPathClass = 'platform' | 'owner-only' | 'ssh' | 'official' | 'third-party';
 
+// ── Plugin allowlist for sub-users (opt-in, MCP_GATEWAY_SUBUSER_PLUGINS) ───────────────
+// Upstream posture: every plugin route/stream that is not hard-blocked is open to sub-users,
+// so plugins like deep-projects / memory / connectors leak the owner's data. When this list is
+// set (use "none" for nothing), sub-users get official dsh + dsh-passwords + the listed plugin
+// names only; every other plugin surface is treated as owner-only. null = old behaviour.
+let subuserPluginAllow: ReadonlySet<string> | null = null;
+
+export function setSubuserPluginAllowlist(raw: string | undefined): void {
+  const value = (raw ?? '').trim();
+  subuserPluginAllow = value === ''
+    ? null
+    : new Set(value.split(',').map((x) => x.trim()).filter((x) => x !== '' && x !== 'none'));
+}
+
+/** True when sub-users must be denied this plugin name (first path segment / remote namespace). */
+export function subuserPluginDenied(name: string): boolean {
+  return subuserPluginAllow !== null && name !== 'dsh-passwords' && !subuserPluginAllow.has(name);
+}
+
+function pluginNameOfPath(pathname: string): string {
+  const parts = pathname.split('/').filter(Boolean);
+  return (parts[0] === 'api' ? parts[1] : parts[0]) ?? '';
+}
+
 /**
  * 宿主运行时发现的已注册 Remote/HTTP API 面。它只扩展已加载插件的可观测面，
  * 不猜测未知路径，也不放开硬拒绝的敏感 namespace；动态插件面不复用 allow_ssh。
@@ -558,12 +582,14 @@ export function classifySubuserPath(
   if (pathname === '/api/dsh-passwords' || pathname.startsWith('/api/dsh-passwords/')) return 'platform';
   if (pathname.startsWith('/api/')) {
     if (isOfficialApiPath(pathname)) return 'official';
+    if (subuserPluginDenied(pluginNameOfPath(pathname))) return 'owner-only';
     if (dynamicPluginApiPath(pathname, options.dynamicManifest)) return 'official';
     // 普通扩展仍保留 third-party 分类标签；网关授权层不再因此拒绝，
     // 仅用于与显式 SSH/owner 规则和硬拒边界区分。
     return 'third-party';
   }
   if (isOfficialRootPath(pathname)) return 'official';
+  if (subuserPluginDenied(pluginNameOfPath(pathname))) return 'owner-only';
   if (dynamicPluginRootPath(pathname, options.dynamicManifest)) return 'official';
   // 根级普通插件同样由网关授权层直通；保留 third-party 标签用于
   // 区分显式 SSH/owner 端点，敏感 endpoint 已在前面的硬拒边界处理。

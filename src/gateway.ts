@@ -164,6 +164,7 @@ import {
   normalizePath,
   isSubuserBlockedApiPath,
   classifySubuserPath,
+  setSubuserPluginAllowlist,
   type DynamicPluginManifest,
   OFFICIAL_API_NAMESPACES,
   SUBUSER_BLOCKED_API_NAMESPACES,
@@ -1422,6 +1423,7 @@ export function createGatewayServer(
   // ── SSO (optional, MCP_SSO_PROVIDER): turn a provider-verified identity into the normal
   // gateway session cookie so quotas/permissions/audit work the same as password login.
   // Runs only when there is no valid session; any failure falls through to the login page.
+  setSubuserPluginAllowlist(process.env.MCP_GATEWAY_SUBUSER_PLUGINS);
   if (config.sso !== undefined) {
     const sso = createSsoProvider(config.sso);
     const ssoCfg = config.sso;
