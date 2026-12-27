@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifySubuserPath, setSubuserPluginAllowlist } from '../src/permissions.js';
+import { classifySubuserPath, setSubuserPluginAllowlist, workspaceRegistrationAllowed } from '../src/permissions.js';
 
 const opts = { endpointRules: [], transport: 'http' as const };
 
@@ -22,4 +22,13 @@ test('allowlist "none": every plugin surface is owner-only, official and platfor
   assert.notEqual(classifySubuserPath('/api/deep-projects/list', opts), 'owner-only');
   assert.equal(classifySubuserPath('/api/other/x', opts), 'owner-only');
   setSubuserPluginAllowlist(undefined);
+});
+
+test('SSO user home: any folder inside it can be registered as a workspace, nothing outside', () => {
+  process.env.MCP_SSO_USER_ROOT = '/srv/users';
+  assert.equal(workspaceRegistrationAllowed('/srv/users/bro/demo', ['/srv/users/bro'], [], []), true);
+  assert.equal(workspaceRegistrationAllowed('/srv/users/other/demo', ['/srv/users/bro'], [], []), false);
+  assert.equal(workspaceRegistrationAllowed('/srv/users', ['/srv/users/bro'], [], []), false);
+  delete process.env.MCP_SSO_USER_ROOT;
+  assert.equal(workspaceRegistrationAllowed('/srv/users/bro/demo', ['/srv/users/bro'], [], []), false);
 });

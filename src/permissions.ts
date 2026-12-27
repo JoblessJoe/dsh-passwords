@@ -1380,9 +1380,12 @@ export function workspaceRegistrationAllowed(
 ): boolean {
   const c = normalizePath(candidate);
   if (c === '' || c === '.' || c === '/') return false;
+  const userRoot = (process.env.MCP_SSO_USER_ROOT ?? '').trim();
   for (const entry of assignedFolders) {
     if (entry === '__deny__') continue;
     if (normalizePath(entry) === c) return true;
+    // SSO per-user home (<MCP_SSO_USER_ROOT>/<name>): any folder inside it may be registered.
+    if (userRoot !== '' && normalizePath(entry).replace(/\/[^/]+$/, '') === normalizePath(userRoot) && pathWithin(c, entry)) return true;
   }
   for (const owned of ownedWorkspaces) {
     if (pathWithin(c, owned)) return true;
