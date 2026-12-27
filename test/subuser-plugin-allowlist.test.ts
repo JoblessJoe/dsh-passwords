@@ -16,6 +16,7 @@ test('allowlist "none": every plugin surface is owner-only, official and platfor
   assert.equal(classifySubuserPath('/api/dsh-passwords/me', opts), 'platform');
   assert.equal(classifySubuserPath('/plugins/dsh-vitals/data', opts), 'owner-only');
   assert.equal(classifySubuserPath('/plugins/dsh-vitals', opts), 'official');
+  assert.equal(classifySubuserPath('/plugins/??@deepseek-ai/dsh-api-gateway/client.js,dsh-vitals/client.js', opts), 'official');
   setSubuserPluginAllowlist('deep-projects');
   assert.notEqual(classifySubuserPath('/api/deep-projects/list', opts), 'owner-only');
   assert.equal(classifySubuserPath('/api/other/x', opts), 'owner-only');
