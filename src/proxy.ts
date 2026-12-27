@@ -90,6 +90,7 @@ import {
   SESSION_SCOPED_RE,
   WORKSPACE_ENDPOINT_RE,
   workspaceRegistrationAllowed,
+  ssoHomeFolders,
 } from './permissions.js';
 
 // 与 gateway.ts L24 + L32-L43 逐字一致：ws 是 CJS 包，无 ESM 具名导出，
@@ -1103,7 +1104,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                     // live 所有权快照复核单向子树重叠，否则后到的回包会把该目录登记成本
                     // 用户私有工作区（跨租户 TOCTOU）。
                     !workspaceSubtreeOverlap(grantUserId, grantPath) &&
-                    workspaceRegistrationAllowed(grantPath, [], owned, pending)) {
+                    workspaceRegistrationAllowed(grantPath, ssoHomeFolders(livePerms.allowed_folders), owned, pending)) {
                     db.addUserWorkspace(grantUserId, grantPath);
                     db.addAllowedFolder(grantUserId, grantPath);
                     // 该路径重新成为活跃工作区：解除删除墓碑，避免后续 pending 被误屏蔽。

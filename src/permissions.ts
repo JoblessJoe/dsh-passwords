@@ -1372,6 +1372,13 @@ export function pathWithin(candidate: string, root: string): boolean {
  * 其余（一切预存在且未分配的目录）一律拒绝——目录树授权只授予使
  * 用权，不授予登记权。
  */
+/** Allowed folders that are SSO per-user homes (<MCP_SSO_USER_ROOT>/<name>); [] when SSO homes are off. */
+export function ssoHomeFolders(folders: readonly string[]): string[] {
+  const userRoot = (process.env.MCP_SSO_USER_ROOT ?? '').trim();
+  if (userRoot === '') return [];
+  return folders.filter((f) => f !== '__deny__' && normalizePath(f).replace(/\/[^/]+$/, '') === normalizePath(userRoot));
+}
+
 export function workspaceRegistrationAllowed(
   candidate: string,
   assignedFolders: readonly string[],
