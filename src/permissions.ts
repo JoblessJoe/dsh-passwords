@@ -575,7 +575,7 @@ export function subuserPluginDenied(name: string): boolean {
   return subuserPluginAllow !== null && name !== 'dsh-passwords' && !subuserPluginAllow.has(name);
 }
 
-function pluginNameOfPath(pathname: string): string {
+export function pluginNameOfPath(pathname: string): string {
   const parts = pathname.split('/').filter(Boolean);
   const head = parts[0] === 'api' ? parts.slice(1) : parts;
   return (head[0] === 'plugins' ? head[1] : head[0]) ?? '';

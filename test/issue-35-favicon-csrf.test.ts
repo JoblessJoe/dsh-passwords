@@ -317,7 +317,7 @@ test('审计 P2：POST /gateway/login 拒绝跨源 Origin', async () => {
     body: `csrf=${encodeURIComponent(csrfFieldOf(first))}&username=admin&password=Admin123!`,
   });
   assert.equal(r.status, 403, '跨源登录 POST 必须 403');
-  assert.equal(r.body, '403 Forbidden');
+  assert.match(r.body, /different site/);
 });
 
 test('审计 P2：POST /gateway/login 同源 Origin 正常放行（浏览器主路径不受影响）', async () => {
@@ -465,7 +465,7 @@ test('审计 P2：Origin: null + Sec-Fetch-Site: same-origin 登录 POST 仍 403
     body: `csrf=${encodeURIComponent(csrfFieldOf(first))}&username=admin&password=Admin123!`,
   });
   assert.equal(r.status, 403, 'Origin: null 不得因 Sec-Fetch-Site: same-origin 被放行');
-  assert.equal(r.body, '403 Forbidden');
+  assert.match(r.body, /different site/);
 });
 
 test('审计 P2：Origin: null + Sec-Fetch-Site: same-origin 首次配置 POST 仍 403', async () => {

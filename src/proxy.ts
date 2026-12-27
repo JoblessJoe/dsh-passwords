@@ -40,6 +40,7 @@ import { loadingTimeline, eventLoopDelaySampler } from './loading-timeline.js';
 import { samePathForMatch, type Database, type UserPermissionsRow } from './db.js';
 import type { Lang } from './i18n.js';
 import { t } from './i18n.js';
+import { makeDeny, wantsJson, wsReject } from './deny.js';
 import {
   clampSessionHistorySandbox,
   classifySubuserPath,
@@ -48,6 +49,7 @@ import {
   OFFICIAL_API_NAMESPACES,
   isSubuserBlockedRemoteEndpoint,
   subuserPluginDenied,
+  pluginNameOfPath,
   logSubuserPluginDenied,
   isSubuserBlockedApiPath,
   clientConnectionArgs,
@@ -629,6 +631,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
     setArchivedSessionSnapshotRevision,
     bumpWorkspaceListRequestRevision,
   } = deps;
+  const { deny, fail } = makeDeny(forbiddenPage);
   const { upstreamTransport, upstreamHost, upstreamPort } = deps;
   const { applySandboxToSession } = createSandboxApplier(deps);
 
@@ -829,7 +832,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
         upstreamRes.off('error', onError);
         if (onOversize === 'fail') {
           upstreamRes.destroy();
-          if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+          if (!res.headersSent) fail(res.req, res, 502, 'upstream-too-large', t(langOf(res.req), 'gw.upstreamBig'));
           return;
         }
         // HTML 注入可安全退化为流式透传。必须写入先前缓冲的内容和当前越界 chunk；
@@ -851,7 +854,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       if (settled) return;
       settled = true;
       Promise.resolve(onEnd(Buffer.concat(chunks))).catch(() => {
-        if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+        if (!res.headersSent) fail(res.req, res, 502, 'upstream-bad-response', t(langOf(res.req), 'gw.upstreamBad'));
         else res.destroy();
       });
     };
@@ -916,7 +919,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
     const proxyPath = normalizeDecodedPath(parsedUrl.pathname);
     const stateChanging = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE';
     if (stateChanging && req.headers.origin !== undefined && !originHostMatches(req)) {
-      res.status(403).type('text/plain').send('403 Forbidden');
+      deny(req, res, langOf(req), 'gw.crossOrigin', 403);
       return;
     }
     const upstreamSearch = stripGatewayAuthQuery(req.originalUrl, proxyPath);
@@ -934,7 +937,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       const sessionId = parsedUrl.searchParams.get('sessionId');
       const address = sessionId === null ? null : parseSessionAddress({ kind: 'session', sessionId });
       if (address === null || !sessionFollowIdentityAllowed(reqAs.dshpwUser, address)) {
-        res.status(403).type('html').send(forbiddenPage(langOf(req), t(langOf(req), 'gw.folderDenied')));
+        deny(req, res, langOf(req), 'gw.folderDenied', 403);
         return;
       }
     }
@@ -948,7 +951,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       reqAs.dshpwPerms?.allow_upload === true,
     );
     if (Number.isFinite(declaredRequestLength) && declaredRequestLength > requestBodyLimit) {
-      res.status(413).type('html').send(forbiddenPage(langOf(req), t(langOf(req), 'gw.bodyTooLarge')));
+      deny(req, res, langOf(req), 'gw.bodyTooLarge', 413);
       return;
     }
     // 序号在请求发出前分配：并发 workspace.list 返回乱序时，较早请求的旧快照
@@ -1084,7 +1087,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               }
             } catch {
               // 无法确认 workspace.sessionIds 已收租时绝不回放原始响应（fail-closed）。
-              if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+              if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
               return;
             }
             if (businessOk) {
@@ -1341,10 +1344,10 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               if (!res.writableEnded) res.end(out);
             } catch (error) {
               if (error instanceof OversizeResponseError) {
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-too-large', t(langOf(req), 'gw.upstreamBig'));
                 return;
               }
-              if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+              if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
             }
           });
           return;
@@ -1389,7 +1392,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               // 把归档 ID 从 sessionIds 删除，dsh 会把完整会话错误归入「未分组」。
               if (reqAs.dshpwPerms !== undefined) {
                 if (!hasValidArchiveState && !getArchivedSessionSnapshotReady()) {
-                  if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+                  if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
                   return;
                 }
                 const disabled = new Set(reqAs.dshpwPerms.disabled_sessions);
@@ -1468,14 +1471,14 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               if (!res.writableEnded) res.end(out);
             } catch (error) {
               if (error instanceof OversizeResponseError) {
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-too-large', t(langOf(req), 'gw.upstreamBig'));
                 return;
               }
               // 子用户列表需要会话/白名单过滤：解析或过滤异常时无法产出已过滤响应，
               // 绝不能把未过滤的全量列表透传（fail-open 泄露其他租户会话）；
               // 主用户列表不涉及过滤，保持原样透传。
               if (reqAs.dshpwPerms !== undefined) {
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
                 return;
               }
               const respHeaders = headersForStreaming(upstreamRes.headers);
@@ -1531,10 +1534,10 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               if (!res.writableEnded) res.end(out);
             } catch (error) {
               if (error instanceof OversizeResponseError) {
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-too-large', t(langOf(req), 'gw.upstreamBig'));
                 return;
               }
-              if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+              if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
             }
           });
           return;
@@ -1571,10 +1574,10 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               if (!res.writableEnded) res.end(out);
             } catch (error) {
               if (error instanceof OversizeResponseError) {
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-too-large', t(langOf(req), 'gw.upstreamBig'));
                 return;
               }
-              if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+              if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
             }
           });
           return;
@@ -1621,10 +1624,10 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               if (!res.writableEnded) res.end(out);
             } catch (error) {
               if (error instanceof OversizeResponseError) {
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-too-large', t(langOf(req), 'gw.upstreamBig'));
                 return;
               }
-              if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+              if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
             }
           });
           return;
@@ -1651,12 +1654,12 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               }
               if (reqAs.dshpwCreatedSessionId !== undefined && sessionId !== reqAs.dshpwCreatedSessionId) {
                 clearPendingCreatedSession(reqAs.dshpwUser!, reqAs.dshpwCreatedSessionId);
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 DSH session identity mismatch');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
                 return;
               }
               if (reqAs.dshpwCreatedSessionId !== undefined && sessionId === null) {
                 clearPendingCreatedSession(reqAs.dshpwUser!, reqAs.dshpwCreatedSessionId);
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 DSH session response missing identity');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
                 return;
               }
               if (sessionId !== null && reqAs.dshpwUser !== undefined) {
@@ -1676,7 +1679,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                   const applied = sandboxMode === null || await applySandboxToSession(sessionId, sandboxMode);
                   if (!applied) {
                     if (reqAs.dshpwCreatedSessionId !== undefined) clearPendingCreatedSession(reqAs.dshpwUser, reqAs.dshpwCreatedSessionId);
-                    if (!res.headersSent) res.status(502).type('text/plain').send('502 Sandbox enforcement failed');
+                    if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
                     return;
                   }
                 }
@@ -1724,7 +1727,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             } catch (error) {
               if (error instanceof OversizeResponseError) {
                 if (reqAs.dshpwUser !== undefined && reqAs.dshpwCreatedSessionId !== undefined) clearPendingCreatedSession(reqAs.dshpwUser, reqAs.dshpwCreatedSessionId);
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-too-large', t(langOf(req), 'gw.upstreamBig'));
                 return;
               }
               if (reqAs.dshpwUser !== undefined && reqAs.dshpwCreatedSessionId !== undefined) {
@@ -1741,7 +1744,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                   if (!res.writableEnded) res.end(raw);
                   return;
                 }
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 DSH session response unprocessable');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
                 return;
               }
               // 非 JSON 响应：原样透传，但 cwd 缓存/沙盒副作用缺失——记录 warn 便于排查。
@@ -1812,7 +1815,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                   error instanceof OversizeResponseError
                     ? '502 Upstream response too large'
                     : '502 Upstream response unprocessable';
-                res.status(502).type('text/plain').send(msg);
+                fail(req, res, 502, msg.includes('too large') ? 'upstream-too-large' : 'upstream-bad-response', t(langOf(req), msg.includes('too large') ? 'gw.upstreamBig' : 'gw.upstreamBad'));
               }
               return;
             }
@@ -1884,7 +1887,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 const msg = error instanceof OversizeResponseError
                   ? '502 Upstream response too large'
                   : '502 Upstream response unprocessable';
-                res.status(502).type('text/plain').send(msg);
+                fail(req, res, 502, msg.includes('too large') ? 'upstream-too-large' : 'upstream-bad-response', t(langOf(req), msg.includes('too large') ? 'gw.upstreamBig' : 'gw.upstreamBad'));
               }
             }
           });
@@ -1940,7 +1943,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 const msg = error instanceof OversizeResponseError
                   ? '502 Upstream response too large'
                   : '502 Upstream response unprocessable';
-                res.status(502).type('text/plain').send(msg);
+                fail(req, res, 502, msg.includes('too large') ? 'upstream-too-large' : 'upstream-bad-response', t(langOf(req), msg.includes('too large') ? 'gw.upstreamBig' : 'gw.upstreamBad'));
               }
             }
           });
@@ -2039,13 +2042,13 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               if (!res.writableEnded) res.end(out);
             } catch (error) {
               if (error instanceof OversizeResponseError) {
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-too-large', t(langOf(req), 'gw.upstreamBig'));
                 return;
               }
               // 隐藏 Unicode 清洗对所有用户强制生效（受限子用户还叠加沙盒降级）。
               // 解码/解析失败时无法产出已清洗历史，绝不能把上游原始体回放给客户端；
               // 未知 content-encoding（如 br）或畸形 JSON 一律 fail-closed 502。
-              if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+              if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
             }
           });
           return;
@@ -2075,12 +2078,12 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               if (!res.writableEnded) res.end(out);
             } catch (error) {
               if (error instanceof OversizeResponseError) {
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response too large');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-too-large', t(langOf(req), 'gw.upstreamBig'));
                 return;
               }
               // 隐藏 Unicode 清洗同样对所有用户强制生效；解码/解析失败时无法产出
               // 已清洗内容，绝不回放上游原始体，fail-closed 502。
-              if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+              if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
             }
           });
           return;
@@ -2132,7 +2135,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 if (!res.headersSent) res.writeHead(upstreamRes.statusCode ?? 200, respHeaders);
                 if (!res.writableEnded) res.end(raw);
               } else if (!res.headersSent) {
-                res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+                fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
               }
             }
           });
@@ -2183,7 +2186,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 const msg = error instanceof OversizeResponseError
                   ? '502 Upstream response too large'
                   : '502 Upstream response unprocessable';
-                res.status(502).type('text/plain').send(msg);
+                fail(req, res, 502, msg.includes('too large') ? 'upstream-too-large' : 'upstream-bad-response', t(langOf(req), msg.includes('too large') ? 'gw.upstreamBig' : 'gw.upstreamBad'));
               }
             }
           });
@@ -2224,7 +2227,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               if (!res.headersSent) res.writeHead(upstreamRes.statusCode ?? 200, headers);
               if (!res.writableEnded) res.end(out);
             } catch {
-              if (!res.headersSent) res.status(502).type('text/plain').send('502 Upstream response unprocessable');
+              if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
             }
           });
           return;
@@ -2298,7 +2301,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
         if (reqAs.dshpwUser !== undefined && reqAs.dshpwCreatedSessionId !== undefined) {
           clearPendingCreatedSession(reqAs.dshpwUser, reqAs.dshpwCreatedSessionId);
         }
-        res.status(504).type('text/plain').send('504 Upstream response timeout');
+        fail(req, res, 504, 'upstream-timeout', 'The dsh service took too long to answer. Retry in a moment; if it keeps happening, tell the owner.');
       }, upstreamResponseHeaderTimeoutMs());
       upstreamResponseHeaderTimer.unref();
     });
@@ -2314,10 +2317,14 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
         if (!res.destroyed) res.destroy();
         return;
       }
-      res
-        .status(502)
-        .type('html')
-        .send(`<h3>${escapeHtml(t(langOf(req), 'gw.upstreamDown'))}</h3><p>${escapeHtml(error.message)}</p>`);
+      const upstreamMsg = t(langOf(req), 'gw.upstreamDown');
+      const ownerView = (req as Req).dshpwIsAdmin === true || (req as Req).dshpwUser === undefined;
+      console.warn(`[dsh-passwords] upstream error: user=${String((req as Req).dshpwUser ?? 'unknown')} path=${(req.originalUrl ?? '').split('?')[0].slice(0, 120)} error=${error.message}`);
+      if (wantsJson(req)) fail(req, res, 502, 'upstream-down', ownerView ? `${upstreamMsg} (${error.message})` : upstreamMsg);
+      else {
+        res.setHeader('x-dshpw-reason', 'upstream-down');
+        res.status(502).type('html').send(`<h3>${escapeHtml(upstreamMsg)}</h3>${ownerView ? `<p>${escapeHtml(error.message)}</p>` : ''}`);
+      }
     });
     // 客户端中途断开：中止上游请求，避免悬挂连接（同时回收响应头等待计时器）
     res.on('close', () => {
@@ -2418,7 +2425,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       /^\/api\/(?:session[.\/]prompt|subagents[.\/]prompt)$/.test(proxyPath);
     const agentPresetMutation = AGENT_PRESET_MUTATION_RE.test(proxyPath);
     if (reqAs.dshpwPerms !== undefined && reqAs.dshpwIsAdmin !== true && agentPresetMutation) {
-      res.status(403).type('html').send(forbiddenPage(langOf(req), t(langOf(req), 'gw.folderDenied')));
+      deny(req, res, langOf(req), 'gw.folderDenied', 403);
       return;
     }
     const needsUpstreamHostCheck =
@@ -2467,7 +2474,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       if (Number.isFinite(declaredLength) && declaredLength > bodyLimit) {
         settled = true;
         upstreamReq.destroy();
-        res.status(413).type('html').send(forbiddenPage(langOf(req), t(langOf(req), 'gw.bodyTooLarge')));
+        deny(req, res, langOf(req), 'gw.bodyTooLarge', 413);
         return;
       }
       req.on('data', (chunk: Buffer) => {
@@ -2481,7 +2488,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
           const lang = langOf(req);
           // 先中止上游请求，否则上游响应到达时会对已发送的响应再 writeHead
           upstreamReq.destroy();
-          res.status(413).type('html').send(forbiddenPage(lang, t(lang, 'gw.bodyTooLarge')));
+          deny(req, res, lang, 'gw.bodyTooLarge', 413);
           return;
         }
         chunks.push(chunk);
@@ -2502,7 +2509,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
         if (bodyObj === null) {
           if (reqAs.dshpwUser !== undefined && reqAs.dshpwCreatedSessionId !== undefined) clearPendingCreatedSession(reqAs.dshpwUser, reqAs.dshpwCreatedSessionId);
           upstreamReq.destroy();
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+          deny(req, res, lang, 'gw.folderDenied', 403);
           return;
         }
         // 转发体默认原样；SSRF 校验或审批改写时会整体重建（重建必须同步更新 content-length）
@@ -2581,7 +2588,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
 
         if (needsImageAttachmentCheck && hasImageAttachment(bodyObj)) {
           upstreamReq.destroy();
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.noUpload')));
+          deny(req, res, lang, 'gw.noUpload', 403);
           return;
         }
 
@@ -2612,7 +2619,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             !isSensitivePath(normalizedRequestedPath) && !isSensitivePath(canonicalRequestedPath);
           if (!authorizedWorkspace) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
         }
@@ -2667,14 +2674,14 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               : resolveWorkspaceFileTarget(sessionRoot, request.path, relativePath);
           if (!targetAllowed(target)) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           // 通过会话根/白名单/归属之后，仍须拒绝敏感路径：管理员可能把敏感目录的祖先
           // 误登记为工作区，此时目标会同时命中白名单与归属，只有敏感基能挡住。
           if (isSensitivePath(target) || isSensitivePath(canonicalizePathBestEffort(target))) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
         }
@@ -2705,7 +2712,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             workspaceOwnedByAnotherSubuser(reqAs.dshpwUser!, sessionPath)
           ) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           // The DSH Host settles each event only once. Consume the gateway-side
@@ -2725,7 +2732,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
         if (needsAgentPresetCheck) {
           if (!agentPresetGateAllows(reqAs.dshpwPerms!.allowed_agent_presets)) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           // DSH RPC 业务成功后的 preset 登记（供后续 prompt 的继承校验）仍需在此计算。
@@ -2756,7 +2763,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             if (res.headersSent || res.writableEnded || res.destroyed) return;
             if (verdict === 'private' || verdict === null) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+              deny(req, res, lang, 'gw.folderDenied', 403);
               return;
             }
             (bodyObj as Record<string, unknown>).host = verdict;
@@ -2771,14 +2778,14 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
         if (needsDirectoryListCheck) {
           if (!isPlainJsonRecord(bodyObj)) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           const explicitPath = extractPathFromBody(bodyObj);
           // 子用户目录浏览不做相对解析：显式 path 必须完全限定（拒绝相对与 Windows 盘符含糊的 rooted 形式）。
           if (explicitPath !== null && !isFullyQualifiedPath(explicitPath)) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           const requestedPath = explicitPath ?? os.homedir();
@@ -2877,13 +2884,13 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               // 建立的 workspaceId 映射 → 一律 fail-closed，不能放行默认目录。
               if (targetPath === null) {
                 upstreamReq.destroy();
-                res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+                deny(req, res, lang, 'gw.folderDenied', 403);
                 return;
               }
             }
           if (targetPath === null && (isWorkspaceDirectoryCreate(proxyPath) || isWorkspaceCreate(proxyPath))) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           // session.create 即使用户的目录白名单为空（不限目录），仍不可借共享父目录
@@ -2893,7 +2900,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
           if (targetPath !== null && WORKSPACE_ENDPOINT_RE.test(proxyPath) && !reqAs.dshpwIsAdmin) {
             if (workspaceSubtreeOverlap(reqAs.dshpwUser!, targetPath)) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.workspaceDenied')));
+              deny(req, res, lang, 'gw.workspaceDenied', 403);
               return;
             }
           }
@@ -2910,7 +2917,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             if (!folderAllowed(targetPath, folders) ||
               (canonicalTarget !== null && (!folderAllowed(canonicalTarget, folders) || isSensitivePath(canonicalTarget)))) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+              deny(req, res, lang, 'gw.folderDenied', 403);
               return;
             }
           }
@@ -2922,7 +2929,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 result: 'denied', reason: 'not_fully_qualified', parent: auditPathSummary(targetPath),
               });
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+              deny(req, res, lang, 'gw.folderDenied', 403);
               return;
             }
             // 读取与创建范围合二为一：allowed_folders 是唯一范围，创建不引入任何独立
@@ -2957,7 +2964,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 target: auditPathSummary(validName ? targetLexical : targetPath),
               });
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+              deny(req, res, lang, 'gw.folderDenied', 403);
               return;
             }
           }
@@ -2996,7 +3003,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                   target: auditPathSummary(canonicalTarget),
                 });
                 upstreamReq.destroy();
-                res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.workspaceDenied')));
+                deny(req, res, lang, 'gw.workspaceDenied', 403);
                 return;
               }
             }
@@ -3006,7 +3013,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             // remains a path mutation and must retain the explicit old/new check.
             if (renamePaths === null && /(?:update)(?:[./]|$)/.test(proxyPath)) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+              deny(req, res, lang, 'gw.folderDenied', 403);
               return;
             }
             const oldPath = normalizePath(renamePaths?.oldPath ?? targetPath);
@@ -3014,7 +3021,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             const pathsToAuthorize = newPath === null ? [oldPath] : [oldPath, newPath];
             if (!reqAs.dshpwIsAdmin && pathsToAuthorize.some((path) => workspaceOwnedByAnotherSubuser(reqAs.dshpwUser!, path))) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.workspaceDenied')));
+              deny(req, res, lang, 'gw.workspaceDenied', 403);
               return;
             }
             // A shared administrator workspace is selectable and can host an
@@ -3023,13 +3030,13 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             // created under their own account.
             if (!reqAs.dshpwIsAdmin && isWorkspaceDeleteOrRename(proxyPath) && !workspaceOwnedByUser(reqAs.dshpwUser!, oldPath)) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.workspaceDenied')));
+              deny(req, res, lang, 'gw.workspaceDenied', 403);
               return;
             }
             if (newPath !== null && (!folderAllowed(newPath, reqAs.dshpwPerms!.allowed_folders) ||
               (!reqAs.dshpwIsAdmin && workspaceSubtreeOverlap(reqAs.dshpwUser!, newPath)))) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+              deny(req, res, lang, 'gw.folderDenied', 403);
               return;
             }
             reqAs.dshpwWorkspacePath = isWorkspaceCreate(proxyPath) ? canonicalizePathBestEffort(oldPath) : oldPath;
@@ -3050,7 +3057,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
           const targetRank = preset === null ? assignedRank : sandboxPresetRank(preset);
           if (targetRank > assignedRank) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.sandboxDenied')));
+            deny(req, res, lang, 'gw.sandboxDenied', 403);
             return;
           }
         }
@@ -3064,7 +3071,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             const targetRank = sandboxPresetRank(preset);
             if (targetRank > assignedRank) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.sandboxDenied')));
+              deny(req, res, lang, 'gw.sandboxDenied', 403);
               return;
             }
           }
@@ -3114,7 +3121,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
           const sameWorkspace = !isSessionOrder || (workspacePath !== null && sessionPath !== null && normalizePath(workspacePath) === normalizePath(sessionPath) && (beforeSessionId === undefined || (beforeSessionPath !== null && normalizePath(workspacePath) === normalizePath(beforeSessionPath))));
           if (!validWorkspace || !validBeforeWorkspace || !validSession || !validBeforeSession || !sameWorkspace) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           if (/insertSessionBefore$/.test(proxyPath)) {
@@ -3152,7 +3159,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
           };
           if (bodySessionIds.size === 0 || [...bodySessionIds].some((sessionId) => !allowed(sessionId))) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           // history/page 只读窗口不能成为模型授权来源：窗口可能过时，且其嵌套
@@ -3166,7 +3173,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             const sourceCwd = access.get(sourceId);
             if (sourceCwd === undefined) {
               upstreamReq.destroy();
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+              deny(req, res, lang, 'gw.folderDenied', 403);
               return;
             }
             reqAs.dshpwForkAuthorized = true;
@@ -3179,7 +3186,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
           const allowed = reqAs.dshpwPerms!.allowed_models;
           const fail = (): void => {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
           };
           if (!modelGateAllows(allowed)) {
             fail();
@@ -3204,7 +3211,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
           const runSessionIds = authorizedSessionIds === null ? [] : [...authorizedSessionIds];
           if (runSessionIds.length === 0) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           const snapshotMode = reqAs.dshpwPerms!.sandbox_mode;
@@ -3214,7 +3221,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             for (const runSessionId of runSessionIds) {
               if (!(await applySandboxToSession(runSessionId, runSandboxMode))) {
                 upstreamReq.destroy();
-                if (!res.headersSent) res.status(502).type('text/plain').send('502 Sandbox enforcement failed');
+                if (!res.headersSent) fail(req, res, 502, 'upstream-bad-response', t(langOf(req), 'gw.upstreamBad'));
                 return;
               }
             }
@@ -3255,7 +3262,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
             !presetsStillAllowed ||
             postSandboxIds.some((sessionId) => !allowedAfterSandbox(sessionId))) {
             upstreamReq.destroy();
-            if (!res.headersSent) res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            if (!res.headersSent) deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
         }
@@ -3288,13 +3295,13 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
               normalizePath(pendingRequested.cwd) !== normalizePath(reqAs.dshpwSessionCwd))
           ) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           const createdSessionId = ensureSessionCreateId(bodyObj, `session-${randomUUID()}`);
           if (createdSessionId === null) {
             upstreamReq.destroy();
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           reqAs.dshpwCreatedSessionId = createdSessionId;
@@ -3328,7 +3335,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
         req.unpipe(upstreamReq);
         upstreamReq.destroy();
         req.pause();
-        res.status(413).type('html').send(forbiddenPage(langOf(req), t(langOf(req), 'gw.bodyTooLarge')));
+        deny(req, res, langOf(req), 'gw.bodyTooLarge', 413);
         // 排空客户端剩余请求体，避免连接复用时把尾部数据解析成下一请求。
         req.resume();
       };
@@ -3356,8 +3363,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
     const fwdPath = gatePath + (queryIndex >= 0 ? stripGatewayAuthQuery(req.url ?? '/', gatePath) : '');
     // WebSocket 同样是浏览器携带 Cookie 的状态变更通道，先拒绝跨源升级。
     if (!originHostMatches(req)) {
-      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-      socket.destroy();
+      wsReject(socket, 403, 'cross-origin', t('en', 'gw.crossOrigin'), null, gatePath);
       return;
     }
     // 认证检查（复用 Cookie；与 HTTP 侧一致：校验 cv + banned + 登出吊销）
@@ -3382,15 +3388,13 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       }
     }
     if (!authed) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
+      wsReject(socket, 401, 'not-signed-in', t('en', 'gw.notSignedIn'), null, gatePath);
       return;
     }
 
     // P1-1：internal 端点不接受外部 WS 升级（仅限网关→dsh 本机 HTTP 调用）
     if (gatePath.startsWith('/api/dsh-passwords/internal/')) {
-      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
-      socket.destroy();
+      wsReject(socket, 404, 'not-found', 'Not found.', authUserId, gatePath);
       return;
     }
     // 与 HTTP 侧一致：owner: 登记一律拒绝；ssh 登记与官方 terminal 共用 allowSsh；
@@ -3411,13 +3415,17 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       if (wsPathClass === 'owner-only') logSubuserPluginDenied('ws', authUserId, gatePath);
       if (wsPathClass === 'owner-only' ||
           (wsPathClass !== 'ssh' && endpointAllowed(gatePath, getEndpointRules(), { capability: 'ssh' }))) {
-        socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+        if (wsPathClass === 'owner-only' && subuserPluginDenied(pluginNameOfPath(gatePath))) {
+          wsReject(socket, 403, 'plugin-not-allowed', t('en', 'gw.pluginNotAllowed', { plugin: pluginNameOfPath(gatePath).slice(0, 60) }), authUserId, gatePath);
+        } else {
+          wsReject(socket, 403, wsPathClass === 'owner-only' ? 'owner-only' : 'permission-off', t('en', wsPathClass === 'owner-only' ? 'gw.adminOnly' : 'gw.noSsh'), authUserId, gatePath);
+        }
         return;
       }
       if (wsPathClass === 'ssh') {
         const perms = authUserId === null ? null : effectivePermissions(authUserId);
         if (perms === null || !perms.allow_ssh) {
-          socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+          wsReject(socket, 403, 'permission-off', t('en', 'gw.noSsh'), authUserId, gatePath);
           return;
         }
         userSshEndpointPassed = true;
@@ -4054,7 +4062,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 const namespace = frame.endpoint.split('/')[0] ?? '';
                 if (!officialTerminalAllowed && !OFFICIAL_API_NAMESPACES.has(namespace) && subuserPluginDenied(namespace)) {
                   logSubuserPluginDenied('remote', authUserId, frame.endpoint);
-                  rejectLogicalStream(frame.streamId, 'gateway/forbidden', 'Remote endpoint is not available for this user');
+                  rejectLogicalStream(frame.streamId, 'gateway/forbidden', t('en', 'gw.pluginNotAllowed', { plugin: namespace.replace(/[^\w.-]/g, '').slice(0, 60) }));
                   return;
                 }
                 if (!remoteMuxStreamEndpoints.has(frame.endpoint) && OFFICIAL_API_NAMESPACES.has(namespace)) {
@@ -4319,8 +4327,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       gatePath === '/api/events.host' ||
       gatePath === '/plugins/events';
     if (userRole === 'user' && !builtinWsPath && !dynamicPluginPathPassed && !userSshEndpointPassed) {
-      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
-      socket.destroy();
+      wsReject(socket, 404, 'not-found', 'Not found.', authUserId, gatePath);
       return;
     }
 

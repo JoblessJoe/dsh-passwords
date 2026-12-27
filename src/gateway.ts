@@ -163,6 +163,8 @@ import {
   folderAllowed,
   normalizePath,
   isSubuserBlockedApiPath,
+  pluginNameOfPath,
+  subuserPluginDenied,
   classifySubuserPath,
   setSubuserPluginAllowlist,
   logSubuserPluginDenied,
@@ -224,6 +226,7 @@ import {
 import { findDshRoot, applyRemotePatch, restartDshWeb } from './patch.js';
 import { createSsoProvider } from './sso/index.js';
 import { t, resolveGatewayLang, type Lang } from './i18n.js';
+import { makeDeny } from './deny.js';
 import { isContainerRuntime, type UpdateEngine } from './update.js';
 import { registerMediaRoutes } from './media.js';
 import { registerAdminRoutes } from './admin.js';
@@ -3239,6 +3242,8 @@ export function createGatewayServer(
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>403</title></head><body style="font-family:system-ui;background:#0f1115;color:#e6e6e6;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h1 style="margin:0 0 8px">403</h1><p style="margin:0;opacity:.7">${escapeHtml(message)}</p></div></body></html>`;
   }
 
+  const { deny, fail } = makeDeny(forbiddenPage);
+
   /** 用量节流：每 15 秒最多写一次活跃时间，返回当前用量（用于配额判定） */
   const usageThrottle = new Map<number, number>();
   function touchUsageThrottled(userId: number) {
@@ -3306,14 +3311,14 @@ export function createGatewayServer(
     // 自动提交」的 cookie-tossing CSRF —— 与 logout、/api/dsh-passwords 写操作同一机制。
     // 必须先于限速：否则跨源的连发请求会打满受害者 IP 的配额，令其无法完成首次配置。
     if (!originHostMatches(req, configuredOriginHosts)) {
-      res.status(403).type('text/plain').send('403 Forbidden');
+      deny(req, res, langOf(req), 'gw.crossOrigin', 403);
       return;
     }
     const ipKey = req.ip ?? '';
     const nowTs = Date.now();
     const recent = (setupAttempts.get(ipKey) ?? []).filter((t) => nowTs - t < SETUP_WINDOW_MS);
     if (recent.length >= SETUP_MAX_PER_WINDOW) {
-      res.status(429).type('html').send('429 Too Many Requests');
+      fail(req, res, 429, 'rate-limited', 'Too many setup attempts from this address. Wait a few minutes and try again.');
       return;
     }
     recent.push(nowTs);
@@ -3373,7 +3378,7 @@ export function createGatewayServer(
   app.post('/gateway/login', async (req, res) => {
     // P2 加固：写操作必须同源（理由见 POST /gateway/setup 处同一段注释）。
     if (!originHostMatches(req, configuredOriginHosts)) {
-      res.status(403).type('text/plain').send('403 Forbidden');
+      deny(req, res, langOf(req), 'gw.crossOrigin', 403);
       return;
     }
     const next = safeNext(typeof req.body?.next === 'string' ? req.body.next : undefined);
@@ -3457,7 +3462,7 @@ export function createGatewayServer(
     // 同站子域页面可借表单强制登出（SameSite=Lax 只挡跨站、不挡同站子域）：
     // 与网关写路由同口径做 Origin 主机校验，提交方与 Host 不一致时拒绝。
     if (!originHostMatches(req, configuredOriginHosts)) {
-      res.status(403).type('text/plain').send('403 Forbidden');
+      deny(req, res, langOf(req), 'gw.crossOrigin', 403);
       return;
     }
     // F-04：服务端吊销——登出的 token 立即失效（黑名单 12h），
@@ -3634,24 +3639,29 @@ export function createGatewayServer(
     if (req.headers['sec-fetch-site'] === 'cross-site') {
       // host-mismatch 的拒绝已由 originHostMatches 记录；这里只补跨站标记这一来源。
       logOriginRejection(req, 'sec-fetch-site-cross-site');
-      res.status(403).json({ ok: false, code: 'FORBIDDEN_CSRF', error: 'forbidden' });
+      res.setHeader('x-dshpw-reason', 'cross-origin');
+      res.status(403).json({ ok: false, code: 'FORBIDDEN_CSRF', error: t(langOf(req), 'gw.crossOrigin') });
       return null;
     }
     if (stateChanging && !originHostMatches(req, configuredOriginHosts)) {
-      res.status(403).json({ ok: false, code: 'FORBIDDEN_CSRF', error: 'forbidden' });
+      res.setHeader('x-dshpw-reason', 'cross-origin');
+      res.status(403).json({ ok: false, code: 'FORBIDDEN_CSRF', error: t(langOf(req), 'gw.crossOrigin') });
       return null;
     }
     const user = authedUser(req);
     if (!user) {
-      res.status(401).json({ ok: false, code: 'NOT_AUTHENTICATED', error: '未登录或会话已失效' });
+      res.setHeader('x-dshpw-reason', 'not-signed-in');
+      res.status(401).json({ ok: false, code: 'NOT_AUTHENTICATED', error: t(langOf(req), 'gw.notSignedIn') });
       return null;
     }
     if (user.role !== 'admin' && effectivePermissions(user.userId).banned) {
-      res.status(403).json({ ok: false, code: 'FORBIDDEN', error: '账号已被封禁' });
+      res.setHeader('x-dshpw-reason', 'banned');
+      res.status(403).json({ ok: false, code: 'FORBIDDEN', error: t(langOf(req), 'gw.banned') });
       return null;
     }
     if (requireAdmin && user.role !== 'admin') {
-      res.status(403).json({ ok: false, code: 'FORBIDDEN', error: '仅主用户可操作' });
+      res.setHeader('x-dshpw-reason', 'owner-only');
+      res.status(403).json({ ok: false, code: 'FORBIDDEN', error: t(langOf(req), 'gw.adminOnly') });
       return null;
     }
     return user;
@@ -3903,7 +3913,7 @@ export function createGatewayServer(
         typeof req.headers.origin === 'string'
       ) {
         if (!originHostMatches(req, configuredOriginHosts)) {
-          res.status(403).type('text/plain').send('403 Forbidden');
+          deny(req, res, langOf(req), 'gw.crossOrigin', 403);
           return;
         }
       }
@@ -3916,7 +3926,7 @@ export function createGatewayServer(
         const perms = effectivePermissions(user.userId);
         const lang = langOf(req);
         if (perms.banned) {
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.banned')));
+          deny(req, res, lang, 'gw.banned', 403);
           return;
         }
         // ── alpha.2 交付物路由的对象级授权（changes.summary|diff|open）──────────
@@ -3941,7 +3951,7 @@ export function createGatewayServer(
             ? null
             : authorizedSubuserSessionRoot(user.userId, coordinates.sessionId, perms);
           if (sessionRoot === null) {
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
         }
@@ -3960,7 +3970,7 @@ export function createGatewayServer(
             exportSessionId === null ||
             authorizedSubuserSessionRoot(user.userId, exportSessionId, perms) === null
           ) {
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
         }
@@ -3969,7 +3979,7 @@ export function createGatewayServer(
         // signature-invalid（那是上游行为，不是授权判定，且不保证长期存在）。
         // Remote mux 面在开流时按 workspaceFileScopeId + path 做授权，主用户不受限制。
         if (WORKSPACE_FILES_CHANGES_ROUTE_RE.test(requestPath)) {
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+          deny(req, res, lang, 'gw.folderDenied', 403);
           return;
         }
         // ── alpha.2 官方 /api/file 直读宿主绝对路径（GET/HEAD ?path=）──
@@ -3988,14 +3998,14 @@ export function createGatewayServer(
             pathBoundToAuthorizedWorkspace(user.userId, perms, normalizedPath) &&
             pathBoundToAuthorizedWorkspace(user.userId, perms, canonicalPath);
           if (!allowed) {
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
           // 通过会话根/白名单/归属之后，仍须拒绝敏感路径：管理员可能把敏感目录的祖先
           // 误登记为工作区，此时目标会同时命中白名单与归属，只有敏感基能挡住。
           if (normalizedPath !== null && isSensitivePath(normalizedPath) ||
             canonicalPath !== null && isSensitivePath(canonicalPath)) {
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
         }
@@ -4020,7 +4030,7 @@ export function createGatewayServer(
             sessionRoot === null ||
             (req.method === 'POST' && action !== 'open' && action !== 'reveal')
           ) {
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.folderDenied')));
+            deny(req, res, lang, 'gw.folderDenied', 403);
             return;
           }
         }
@@ -4043,7 +4053,9 @@ export function createGatewayServer(
         // 无论 allowSsh 状态都返回固定本地响应，保持客户端恢复流程稳定。
         if (pathClass === 'owner-only' && terminalStub === null) {
           logSubuserPluginDenied('http', user.userId, requestPath);
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.adminOnly')));
+          const denyPlugin = pluginNameOfPath(requestPath);
+          if (subuserPluginDenied(denyPlugin)) deny(req, res, lang, 'gw.pluginNotAllowed', 403, { plugin: denyPlugin.slice(0, 60) });
+          else deny(req, res, lang, 'gw.adminOnly', 403);
           return;
         }
         // 子用户硬拒绝的敏感命名空间/端点（pluginManager / settings 写 / 凭据等）：
@@ -4051,26 +4063,26 @@ export function createGatewayServer(
         // 它命中硬拒绝分类，但由下方显式 allowSsh 分支决定能否透传；未知 terminal
         // 方法（不匹配 OFFICIAL_TERMINAL_HTTP_RE）仍落到这里被拒绝。
         if (isSubuserBlockedApiPath(requestPath) && !officialTerminalHttp && terminalStub === null) {
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.adminOnly')));
+          deny(req, res, lang, 'gw.adminOnly', 403);
           return;
         }
         // allowSsh 关闭时，官方 terminal 的真实方法返回明确的权限错误；四个恢复/
         // 清理桩仍走下面的固定响应，避免客户端进入无休止重试。开启后官方 terminal
         // 直接继续进入通用上游代理。
         if (officialTerminalHttp && pathClass !== 'owner-only' && !perms.allow_ssh && terminalStub === null) {
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.noSsh')));
+          deny(req, res, lang, 'gw.noSsh', 403);
           return;
         }
         const hasLegacySshRule = endpointAllowed(requestPath, endpointRules, { capability: 'ssh' });
         if (hasLegacySshRule && pathClass !== 'ssh' && !officialTerminalHttp) {
           // 传统 SSH 表中的路径仍受 transport 前缀约束；普通未登记插件
           // 不进入该分支，因此不会被传统表逻辑误伤。
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.noSsh')));
+          deny(req, res, lang, 'gw.noSsh', 403);
           return;
         }
         if (pathClass === 'ssh') {
           if (!perms.allow_ssh) {
-            res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.noSsh')));
+            deny(req, res, lang, 'gw.noSsh', 403);
             return;
           }
         } else if (terminalStub !== null && (pathClass === 'owner-only' || !perms.allow_ssh) && changesRoute === null) {
@@ -4104,7 +4116,7 @@ export function createGatewayServer(
               if (res.writableEnded) return;
               const rpcId = oversized ? '' : terminalStubRpcId(chunks, action);
               if (rpcId === '') {
-                res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.adminOnly')));
+                deny(req, res, lang, 'gw.adminOnly', 403);
                 return;
               }
               const result =
@@ -4131,7 +4143,7 @@ export function createGatewayServer(
         // allow_git_download 关闭时官方 git 取数据动词（clone/pull/fetch 等）与
         // session.export 会话日志下载通道一律拒绝。普通第三方插件路径照常转发。
         if (!perms.allow_git_download && isGitRequest(requestPath)) {
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.noGit')));
+          deny(req, res, lang, 'gw.noGit', 403);
           return;
         }
 
@@ -4156,12 +4168,12 @@ export function createGatewayServer(
               const value = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
               const rpcId = typeof value.rpcId === 'string' && value.rpcId.length > 0 && value.rpcId.length <= 200 ? value.rpcId : '';
               if (rejected || value.type !== 'client-request' || value.method !== 'workspace/initializeDefault' || rpcId === '') {
-                res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.workspaceDenied')));
+                deny(req, res, lang, 'gw.workspaceDenied', 403);
                 return;
               }
               res.status(200).type('application/json').send(JSON.stringify({ type: 'server-response', rpcId, result: { ok: true } }));
             } catch {
-              res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.workspaceDenied')));
+              deny(req, res, lang, 'gw.workspaceDenied', 403);
             }
           });
           return;
@@ -4194,7 +4206,7 @@ export function createGatewayServer(
               detail: JSON.stringify({ result: 'denied', reason: 'create_disabled' }),
             });
           }
-          res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.workspaceDenied')));
+          deny(req, res, lang, 'gw.workspaceDenied', 403);
           return;
         }
         if (!isStaticAsset(requestPath) && !isPollingRequest(requestPath)) {
@@ -4205,11 +4217,11 @@ export function createGatewayServer(
             const usage = touchUsageThrottled(user.userId);
             if (usage) {
               if (perms.daily_minutes_limit !== null && usage.active_seconds >= perms.daily_minutes_limit * 60) {
-                res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.timeLimit')));
+                deny(req, res, lang, 'gw.timeLimit', 403);
                 return;
               }
               if (perms.hourly_token_limit !== null && usage.hourly_tokens >= perms.hourly_token_limit) {
-                res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.tokenLimit')));
+                deny(req, res, lang, 'gw.tokenLimit', 403);
                 return;
               }
             }
