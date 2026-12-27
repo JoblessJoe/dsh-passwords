@@ -528,10 +528,12 @@ export function patchStatus(
   let connectionCookieBridge: 'patched' | 'native' | 'missing' | 'unsupported' = 'missing';
   try {
     if (settingsFiles.length === 0) throw new Error('settings bundle not found');
-    settingsHostMode = settingsFiles.every((settingsFile) => {
-      const s = readFileSync(settingsFile, 'utf8');
-      return settingsPatched(s);
-    });
+    // A checkout can ship both layouts (0.2.2 keeps an old settings package without the anchor):
+    // only files that carry the anchor, patched or not, are relevant; at least one must exist.
+    const relevant = settingsFiles
+      .map((settingsFile) => readFileSync(settingsFile, 'utf8'))
+      .filter((s) => settingsNeedsPatch(s) || s.includes(SETTINGS_TO) || s.includes(SETTINGS_GENERAL_TO));
+    settingsHostMode = relevant.length > 0 && relevant.every(settingsPatched);
   } catch { /* 文件缺失按未打处理 */ }
 
   try {
