@@ -518,7 +518,7 @@ export function isOfficialRootPath(pathname: string): boolean {
   if (pathname.startsWith('/assets/')) return true;
   // /plugins/<name> (client bundle) and /plugins/events are host routes; /plugins/<name>/<more> is
   // that plugin's own data route, so it is classified as a plugin surface below.
-  if (pathname === '/plugins' || pathname.startsWith('/plugins/??') || /^\/plugins\/[^/]+\/?$/.test(pathname)) return true;
+  if (pathname === '/plugins' || pathname === '/plugins/' || pathname.startsWith('/plugins/??') || /^\/plugins\/[^/]+\/?$/.test(pathname)) return true;
   return OFFICIAL_ROOT_STATIC_EXT_RE.test(pathname);
 }
 
