@@ -7,6 +7,8 @@
 // 错误文案：AuthError 只携带稳定 code + 参数，文案由 i18n.ts 按语言渲染
 // （网关页面按页面语言、dsh 设置卡片按 dsh 语言本地化）。
 import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import type { PlatformConfig } from './config.js';
@@ -278,12 +280,12 @@ export class AuthService {
    */
   async ssoLogin(
     identity: { username: string; groups: string[] },
-    opts: { adminGroup: string; allowedGroup: string },
+    opts: { adminGroup: string; allowedGroup: string; userRoot?: string; userSandbox?: string },
     meta: RequestMeta = {},
   ): Promise<{ token: string; username: string } | null> {
     if (opts.allowedGroup !== '' && !identity.groups.includes(opts.allowedGroup)) return null;
     // SSO names come from the identity provider: accept short names like "jo".
-    if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(identity.username)) return null;
+    if (!/^(?!\.+$)[A-Za-z0-9_.@-]{1,64}$/.test(identity.username)) return null;
     const username = identity.username;
     let user = await this.db.getUserByUsername(username);
     if (!user) {
@@ -292,6 +294,19 @@ export class AuthService {
       const hash = await bcrypt.hash(randomBytes(32).toString('hex'), BCRYPT_ROUNDS);
       user = this.db.createUser(username, hash, firstAdmin ? 'admin' : 'user');
       await this.db.audit('sso_provision', { username, ip: meta.ip, userAgent: meta.userAgent, detail: `role=${user.role}` });
+    }
+    // Per-user jail: a sub-user without a permissions row gets exactly one folder
+    // (<userRoot>/<username>), may create workspaces inside it, and runs sandboxed.
+    if (user.role === 'user' && opts.userRoot && this.db.getPermissions(user.id) === null) {
+      const home = path.join(path.resolve(opts.userRoot), username);
+      mkdirSync(home, { recursive: true, mode: 0o750 });
+      this.db.setPermissions(user.id, {
+        allowedFolders: [home], hourlyTokenLimit: null, dailyMinutesLimit: null,
+        allowUpload: true, allowGitDownload: false, allowWorkspaceCreate: true, allowSsh: false,
+        allowedAgentPresets: null, allowedModels: null, allowChatMedia: false, banned: false,
+        sandboxMode: opts.userSandbox ?? 'workspace-write',
+      });
+      await this.db.audit('sso_provision', { username, ip: meta.ip, userAgent: meta.userAgent, detail: `folder=${home}` });
     }
     await this.db.touchLogin(user.id);
     await this.db.audit('login_success', { username, ip: meta.ip, userAgent: meta.userAgent, detail: 'sso' });

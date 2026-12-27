@@ -14,6 +14,10 @@ export interface SsoConfig {
   adminGroup: string;
   /** If set, only members of this group get auto-login/auto-provisioning. */
   allowedGroup: string;
+  /** Optional: each new SSO user gets <userRoot>/<username> as their only folder. */
+  userRoot: string;
+  /** Sandbox tier for auto-provisioned users. */
+  userSandbox: 'read-only' | 'workspace-write';
   options: Record<string, string>;
 }
 
@@ -24,7 +28,8 @@ export function loadSsoConfig(env: Record<string, string | undefined>): SsoConfi
   for (const [k, v] of Object.entries(env)) {
     if (k.startsWith('MCP_SSO_') && v !== undefined) options[k.slice(8).toLowerCase()] = v.trim();
   }
-  return { provider, adminGroup: options.admin_group || 'admins', allowedGroup: options.allowed_group || '', options };
+  return { provider, adminGroup: options.admin_group || 'admins', allowedGroup: options.allowed_group || '',
+    userRoot: options.user_root || '', userSandbox: options.user_sandbox === 'read-only' ? 'read-only' : 'workspace-write', options };
 }
 
 export function createSsoProvider(cfg: SsoConfig): SsoProvider {
