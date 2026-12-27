@@ -26,6 +26,7 @@ import net from 'node:net';
 import { URL } from 'node:url';
 import zlib from 'node:zlib';
 import os from 'node:os';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { connect as tlsConnect } from 'node:tls';
@@ -1303,8 +1304,18 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                   const inHome = (candidate: string): boolean => ssoHomes.some((h) => pathWithin(candidate, h));
                   value.crumbs = (value.crumbs as unknown[]).filter((crumb) => isPlainJsonRecord(crumb) && typeof crumb.path === 'string' && inHome(crumb.path));
                   value.entries = (value.entries as unknown[]).filter((entry) => isPlainJsonRecord(entry) && typeof entry.path === 'string' && inHome(entry.path));
-                  if (!inHome(String(value.path))) value.path = ssoHomes[0]!;
                   if (!inHome(String(value.home))) value.home = ssoHomes[0]!;
+                  if (!inHome(String(value.path))) {
+                    // Requested location was outside the home: answer as if listing the home itself.
+                    const homeDir = ssoHomes[0]!;
+                    value.path = homeDir;
+                    value.crumbs = [{ name: path.basename(homeDir), path: homeDir, hidden: false }];
+                    try {
+                      value.entries = readdirSync(homeDir, { withFileTypes: true })
+                        .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+                        .map((d) => ({ name: d.name, path: path.join(homeDir, d.name), hidden: false }));
+                    } catch { value.entries = []; }
+                  }
                 }
                 if (filter.showRoots) {
                   const existing = new Set((value.entries as unknown[]).filter(isPlainJsonRecord)
