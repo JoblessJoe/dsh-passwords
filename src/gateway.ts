@@ -165,6 +165,7 @@ import {
   isSubuserBlockedApiPath,
   classifySubuserPath,
   setSubuserPluginAllowlist,
+  logSubuserPluginDenied,
   setSsoUserRoot,
   type DynamicPluginManifest,
   OFFICIAL_API_NAMESPACES,
@@ -4041,6 +4042,7 @@ export function createGatewayServer(
         // owner: 规则优先于 SSH 总开关：真实宿主能力始终拒绝；四个无能力 UX 桩
         // 无论 allowSsh 状态都返回固定本地响应，保持客户端恢复流程稳定。
         if (pathClass === 'owner-only' && terminalStub === null) {
+          logSubuserPluginDenied('http', user.userId, requestPath);
           res.status(403).type('html').send(forbiddenPage(lang, t(lang, 'gw.adminOnly')));
           return;
         }

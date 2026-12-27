@@ -558,6 +558,18 @@ export function setSubuserPluginAllowlist(raw: string | undefined): void {
     : new Set(value.split(',').map((x) => x.trim()).filter((x) => x !== '' && x !== 'none'));
 }
 
+const deniedLogAt = new Map<string, number>();
+
+/** Log one line per (user, transport, plugin) per minute when the plugin allowlist blocks a sub-user. */
+export function logSubuserPluginDenied(transport: 'http' | 'ws' | 'remote', userId: number | null, target: string): void {
+  const key = `${transport}:${userId}:${pluginNameOfPath(target.startsWith('/') ? target : `/${target}`)}`;
+  const now = Date.now();
+  if ((deniedLogAt.get(key) ?? 0) + 60_000 > now) return;
+  deniedLogAt.set(key, now);
+  if (deniedLogAt.size > 500) deniedLogAt.clear();
+  console.warn(`[dsh-passwords] sub-user request denied (owner-only or plugin not allowlisted): user=${userId ?? 'unknown'} ${transport} ${target.slice(0, 120)}`);
+}
+
 /** True when sub-users must be denied this plugin name (first path segment / remote namespace). */
 export function subuserPluginDenied(name: string): boolean {
   return subuserPluginAllow !== null && name !== 'dsh-passwords' && !subuserPluginAllow.has(name);

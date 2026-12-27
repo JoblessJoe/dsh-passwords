@@ -48,6 +48,7 @@ import {
   OFFICIAL_API_NAMESPACES,
   isSubuserBlockedRemoteEndpoint,
   subuserPluginDenied,
+  logSubuserPluginDenied,
   isSubuserBlockedApiPath,
   clientConnectionArgs,
   collectAuthorizedSessionIds,
@@ -904,6 +905,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       if (forwardedCookie === undefined) delete headers.cookie;
       else headers.cookie = forwardedCookie;
     }
+    delete headers['x-dshpw-user']; // never trust a client-sent identity header (set below for sub-users)
     // 只允许 gzip/identity：HTML 注入与 workspace/session 过滤只处理 gzip，
     // 上游若返回 br 会损坏页面/导致过滤静默失效（brotli 不走代理缓冲）
     headers['accept-encoding'] = 'gzip';
@@ -970,6 +972,8 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
       clearTimeout(upstreamResponseHeaderTimer);
       upstreamResponseHeaderTimer = undefined;
     };
+    // Sub-users carry their name to DSH plugins that scope data per user (e.g. deep-projects); the owner works on shared data.
+    if (reqAs.dshpwIsAdmin !== true && reqAs.dshpwUsername !== undefined) headers['x-dshpw-user'] = reqAs.dshpwUsername;
     const upstreamReq = upstreamTransport.request(
       {
         hostname: upstreamHost,
@@ -3404,6 +3408,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
     let userSshEndpointPassed = false;
     if (userRole === 'user') {
       // owner: 规则与跨 transport 的 SSH 登记一律拒绝（两把钥匙之外的能力不放行）。
+      if (wsPathClass === 'owner-only') logSubuserPluginDenied('ws', authUserId, gatePath);
       if (wsPathClass === 'owner-only' ||
           (wsPathClass !== 'ssh' && endpointAllowed(gatePath, getEndpointRules(), { capability: 'ssh' }))) {
         socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
@@ -4048,6 +4053,7 @@ export function registerProxyRoutes(app: Application, deps: ProxyDeps): ProxyRou
                 // 普通扩展端点按通用姿态透明转发，未知官方端点 fail-closed。
                 const namespace = frame.endpoint.split('/')[0] ?? '';
                 if (!officialTerminalAllowed && !OFFICIAL_API_NAMESPACES.has(namespace) && subuserPluginDenied(namespace)) {
+                  logSubuserPluginDenied('remote', authUserId, frame.endpoint);
                   rejectLogicalStream(frame.streamId, 'gateway/forbidden', 'Remote endpoint is not available for this user');
                   return;
                 }
