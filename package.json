@@ -1,6 +1,6 @@
 {
   "name": "dsh-passwords",
-  "version": "2.7.8-sso.19",
+  "version": "2.7.8-sso.20",
   "description": "Fork of dsh-passwords for DeepSeek Harness: Authelia/SSO login via trusted headers, per-user home folders, plugin allowlist for sub-users, English-only UI",
   "type": "module",
   "main": "dist/index.js",

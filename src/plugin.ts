@@ -726,20 +726,27 @@ const ENTRY_URL_LABEL = 'dsh web';
 export function withEntryUrlFallback(ctx: Context, connection: unknown): unknown {
   const native = (connection as { authenticatedUrl?: unknown } | null | undefined)?.authenticatedUrl;
   if (typeof native === 'function') return connection;
-  let launchUrl: string | null = null;
+  // Listeners run in activation order, so the token package may add its entry after ours:
+  // keep the shared array and look the entry up when it is needed, not inside the event.
+  let announced: Array<{ label: string; url: string }> | null = null;
   try {
     (ctx as unknown as { on: (event: string, fn: (baseUrl: string, entries: Array<{ label: string; url: string }>) => void) => void })
-      .on('webserver/entry-url', (_baseUrl, entries) => {
-        const entry = entries.find((e) => e.label === ENTRY_URL_LABEL && new URL(e.url).searchParams.has('token'));
-        if (entry !== undefined) launchUrl = entry.url;
-      });
+      .on('webserver/entry-url', (_baseUrl, entries) => { announced = entries; });
   } catch {
     return connection;
   }
+  const launchToken = (): string | null => {
+    for (const entry of announced ?? []) {
+      if (entry.label !== ENTRY_URL_LABEL) continue;
+      const token = new URL(entry.url).searchParams.get('token');
+      if (token !== null && token !== '') return token;
+    }
+    return null;
+  };
   return {
     authenticatedUrl(baseUrl: string): string {
-      if (launchUrl === null) throw new Error('dsh launch URL not announced yet');
-      const token = new URL(launchUrl).searchParams.get('token') ?? '';
+      const token = launchToken();
+      if (token === null) throw new Error('dsh launch URL not announced yet');
       const url = new URL(baseUrl);
       url.searchParams.set('token', token);
       return url.href;

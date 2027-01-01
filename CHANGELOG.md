@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.7.8-sso.19
+## 2.7.8-sso.20
 
 - DSH `0.4.0-rc.1` to `<0.5.0` is accepted (CLI gate and installer).
 - 0.4 needs no connection patch: the gateway swaps dsh's launch token for a cookie over loopback, using the public `webserver/entry-url` event (`withEntryUrlFallback` in `src/plugin.ts`). No host, path or proxy is assumed.
