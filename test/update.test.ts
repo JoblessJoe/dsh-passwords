@@ -68,7 +68,7 @@ async function runManualInstall(engine: UpdateEngine): Promise<void> {
 
 function release(version = '2.6.3'): unknown { return { tag_name: `v${version}` }; }
 function metadata(version = '2.6.3', payload = Buffer.from('verified package')): unknown {
-  return { name: 'dsh-passwords', version, dist: { tarball: `https://registry.npmjs.org/dsh-passwords/-/dsh-passwords-${version}.tgz`, integrity: `sha512-${createHash('sha512').update(payload).digest('base64')}` } };
+  return { name: 'dsh-users', version, dist: { tarball: `https://registry.npmjs.org/dsh-users/-/dsh-users-${version}.tgz`, integrity: `sha512-${createHash('sha512').update(payload).digest('base64')}` } };
 }
 
 function setupDocker(root: string, autoEnabled: boolean, nowRef: { value: number }, results: { pull?: boolean; up?: boolean; ps?: boolean } = {}) {
@@ -126,7 +126,7 @@ function setupDocker(root: string, autoEnabled: boolean, nowRef: { value: number
 // currentVersion = 部署中正在运行的旧版本；targetVersion = 线上/本地待升级到的版本。
 // 默认值与历史契约保持一致，既有测试无需改动；2.7.7 → 本地 2.7.8 的回归用例显式覆盖它们。
 function setup(root: string, autoEnabled: boolean, nowRef: { value: number }, restartOk = true, restartService = 'dsh-web', extraEnv: NodeJS.ProcessEnv = {}, inPlaceDeploymentSwap = true, currentVersion = '2.6.2', targetVersion = '2.6.3') {
-  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'dsh-passwords', version: currentVersion }));
+  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'dsh-users', version: currentVersion }));
   writeFileSync(path.join(root, 'obsolete-runtime.js'), 'old program file\n');
   const envFile = path.join(root, '.env');
   writeFileSync(envFile, 'SETUP_KEY=test-setup-key\n');
@@ -157,10 +157,10 @@ function setup(root: string, autoEnabled: boolean, nowRef: { value: number }, re
       const prefixIndex = args.indexOf('--prefix');
       if (prefixIndex >= 0) {
         const stagingRoot = args[prefixIndex + 1];
-        const packageRoot = path.join(stagingRoot, 'node_modules', 'dsh-passwords');
+        const packageRoot = path.join(stagingRoot, 'node_modules', 'dsh-users');
         mkdirSync(path.join(packageRoot, 'dist'), { recursive: true });
         mkdirSync(path.join(packageRoot, 'scripts'), { recursive: true });
-        writeFileSync(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'dsh-passwords', version: targetVersion }));
+        writeFileSync(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'dsh-users', version: targetVersion }));
         writeFileSync(path.join(packageRoot, 'dist', 'cli.js'), 'export {};\n');
         writeFileSync(path.join(packageRoot, 'scripts', 'register-plugin.mjs'), 'export {};\n');
         writeFileSync(path.join(stagingRoot, 'node_modules', 'runtime-dependency.js'), 'export {};\n');
@@ -174,10 +174,10 @@ function setup(root: string, autoEnabled: boolean, nowRef: { value: number }, re
         const packageRoot = path.resolve(path.dirname(args[0]), '..');
         const profile = path.join(env?.DSH_HOME ?? dshHome, 'profiles', 'web');
         mkdirSync(path.join(profile, 'node_modules'), { recursive: true });
-        const linkPath = path.join(profile, 'node_modules', 'dsh-passwords');
+        const linkPath = path.join(profile, 'node_modules', 'dsh-users');
         rmSync(linkPath, { recursive: true, force: true });
         symlinkSync(packageRoot, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
-        writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ dependencies: { 'dsh-passwords': `link:${packageRoot}` } }));
+        writeFileSync(path.join(profile, 'package.json'), JSON.stringify({ dependencies: { 'dsh-users': `link:${packageRoot}` } }));
       }
       return { ok: true, message: '' };
     },
@@ -230,8 +230,8 @@ test('2.7.7 → 本地 package 版本固定部署升级：保留 .env、打开�
       assert.equal(existsSync(path.join(root, 'obsolete-runtime.js')), false);
       // profile 指向本部署目录，且链接到的包版本即升级目标。
       const profile = JSON.parse(readFileSync(path.join(root, 'dsh-home', 'profiles', 'web', 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
-      assert.equal(profile.dependencies['dsh-passwords'], `link:${root}`);
-      const linked = JSON.parse(readFileSync(path.join(root, 'dsh-home', 'profiles', 'web', 'node_modules', 'dsh-passwords', 'package.json'), 'utf8')) as { version: string };
+      assert.equal(profile.dependencies['dsh-users'], `link:${root}`);
+      const linked = JSON.parse(readFileSync(path.join(root, 'dsh-home', 'profiles', 'web', 'node_modules', 'dsh-users', 'package.json'), 'utf8')) as { version: string };
       assert.equal(linked.version, pkg.version);
       assert.deepEqual(deploymentSiblings(root), [], '不应留下 staging/backup/failed/lock 残留');
       assert.equal(existsSync(path.join(root, 'update')), false, '下载临时目录应被清理');
@@ -348,15 +348,15 @@ test('detectRuntime 把调用方 env 传入 npm 探测子进程', () => {
     writeFileSync(fakeNpm, 'process.stdout.write(process.env.DSH_PW_RUNTIME_PROBE ?? "");\n');
     const globalRoot = path.join(dir, 'global-root');
     mkdirSync(globalRoot, { recursive: true });
-    const installRoot = path.join(globalRoot, 'dsh-passwords');
+    const installRoot = path.join(globalRoot, 'dsh-users');
     const env = { DSH_PASSWORDS_RUNTIME: '', npm_execpath: fakeNpm, DSH_PW_RUNTIME_PROBE: globalRoot };
     assert.equal(detectRuntime(installRoot, env), 'npm-global', '探测子进程必须拿到调用方 env（npm --prefix 等配置随之生效）');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('普通 npm 更新只安装生产依赖并跳过第三方脚本', () => {
-  assert.deepEqual(npmGlobalInstallArgs('C:/cache/dsh-passwords-2.7.8.tgz'), [
-    'install', '-g', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', 'C:/cache/dsh-passwords-2.7.8.tgz',
+  assert.deepEqual(npmGlobalInstallArgs('C:/cache/dsh-users-2.7.8.tgz'), [
+    'install', '-g', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', 'C:/cache/dsh-users-2.7.8.tgz',
   ]);
 });
 
@@ -410,8 +410,8 @@ test('Issue #33：npm_execpath 只采信 npm 自身入口，pnpm/yarn 或不存�
 
 test('Issue #33：Windows cmd 回退显式引用参数，含引号/换行时 fail-closed', () => {
   // 外层引号交给 cmd /s 剥离，剥离后剩下标准命令串（与 scripts/install.mjs 同口径）。
-  assert.deepEqual(windowsNpmShimArgs(['install', '-g', 'C:\\a b\\dsh-passwords-2.7.5.tgz']), [
-    '/d', '/s', '/c', '""npm.cmd" "install" "-g" "C:\\a b\\dsh-passwords-2.7.5.tgz""',
+  assert.deepEqual(windowsNpmShimArgs(['install', '-g', 'C:\\a b\\dsh-users-2.7.5.tgz']), [
+    '/d', '/s', '/c', '""npm.cmd" "install" "-g" "C:\\a b\\dsh-users-2.7.5.tgz""',
   ]);
   assert.equal(windowsNpmShimArgs(['install', 'C:\\evil" & calc.exe']), null, '双引号参数必须拒绝');
   assert.equal(windowsNpmShimArgs(['install', 'C:\\line\nbreak']), null, '换行参数必须拒绝');
@@ -429,7 +429,7 @@ test('update metadata parser only accepts the expected npm package, version, reg
   assert.equal(compareVersions('2.6.10', '2.6.2'), 1);
   assert.equal(parseReleaseInfo({ tag_name: 'v2.6.3' })?.version, '2.6.3');
   assert.equal(parseNpmPackageInfo(metadata(), '2.6.3')?.version, '2.6.3');
-  assert.equal(parseNpmPackageInfo({ name: 'dsh-passwords', version: '2.6.3', dist: { tarball: 'https://example.test/x.tgz', integrity: 'sha512-x' } }, '2.6.3'), null);
+  assert.equal(parseNpmPackageInfo({ name: 'dsh-users', version: '2.6.3', dist: { tarball: 'https://example.test/x.tgz', integrity: 'sha512-x' } }, '2.6.3'), null);
   assert.equal(parseNpmPackageInfo(metadata(), '2.6.2'), null);
 });
 
@@ -479,7 +479,7 @@ test('manual mode checks without download, then requires download and installati
     assert.equal(existsSync(path.join(root, 'obsolete-runtime.js')), false);
     assert.equal(existsSync(path.join(root, 'update')), false);
     const profile = JSON.parse(readFileSync(path.join(root, 'dsh-home', 'profiles', 'web', 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
-    assert.equal(profile.dependencies['dsh-passwords'], `link:${root}`);
+    assert.equal(profile.dependencies['dsh-users'], `link:${root}`);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -1186,7 +1186,7 @@ test('integrity mismatch discards the artifact and never installs', async () => 
     assert.equal(engine.status().phase, 'error');
     assert.match(engine.status().lastError ?? '', /sha512/);
     assert.equal(restarts(), 0);
-    assert.equal(existsSync(path.join(root, 'update', 'dsh-passwords-2.6.3.tgz')), false);
+    assert.equal(existsSync(path.join(root, 'update', 'dsh-users-2.6.3.tgz')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

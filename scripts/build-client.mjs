@@ -6,8 +6,10 @@ import { build } from 'esbuild';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFileSync as readPackageJson } from 'node:fs';
+const PKG = JSON.parse(readPackageJson(new URL('../package.json', import.meta.url), 'utf8')).name;
 
-const PACKAGE_ID = 'dsh-passwords';
+const PACKAGE_ID = PKG;
 // 产物固定写到包根 dist/：不依赖进程 cwd（从任意目录运行都能正确落盘）
 const OUT_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'client.js');
 

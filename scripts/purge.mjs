@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { readFileSync as readPackageJson } from 'node:fs';
+const PKG = JSON.parse(readPackageJson(new URL('../package.json', import.meta.url), 'utf8')).name;
 
 const planPath = process.argv[2];
 let cleanupPlanDir = null;
@@ -393,7 +395,7 @@ function validatePlan(plan, planDirStat) {
   if ([plan.packageRoot, plan.configuredRoot, plan.dshHome, plan.dshRoot].some((value) => !isDeepEnoughToDelete(value))) throw new Error('refusing to delete a path that is too shallow');
   const dbDirectory = path.dirname(plan.dbPath);
   const dbInsidePackage = isInside(dbDirectory, plan.packageRoot);
-  if (!hasPackageName(plan.packageRoot, 'dsh-passwords')) throw new Error('package root is not a dsh-passwords installation');
+  if (!hasPackageName(plan.packageRoot, PKG)) throw new Error('package root is not a ' + PKG + ' installation');
   if (!isDshPackageRoot(plan.dshRoot)) throw new Error('DSH root is not the official @deepseek-ai/dsh package');
   const dshHomeInUserTree = ['/home', '/root'].some((homeRoot) => {
     if (!isInside(plan.dshHome, homeRoot) || same(plan.dshHome, homeRoot)) return false;
@@ -437,7 +439,7 @@ function globalDshPaths(plan) {
   const shims = [];
   if (prefix !== null) {
     for (const directory of process.platform === 'win32' ? [prefix] : [path.join(prefix, 'bin'), prefix]) {
-      for (const name of ['dsh', 'dsh.cmd', 'dsh.ps1', 'dsh-passwords', 'dsh-passwords.cmd', 'dsh-passwords.ps1']) shims.push(path.join(directory, name));
+      for (const name of ['dsh', 'dsh.cmd', 'dsh.ps1', 'dsh-passwords', 'dsh-passwords.cmd', 'dsh-passwords.ps1', 'dsh-users', 'dsh-users.cmd', 'dsh-users.ps1']) shims.push(path.join(directory, name));
     }
   }
   return { shims };

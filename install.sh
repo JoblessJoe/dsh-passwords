@@ -138,7 +138,7 @@ if [ -n "$SOURCE_DIR" ]; then
   gate_first_install_root "$SOURCE_DIR" "sudo bash install.sh"
 elif [ -d "$DEST" ]; then
   # 已有目录：只有本项目安装且缺目标 .env 才算首次安装；非本项目目录留给后面报错。
-  if [ -f "$DEST/package.json" ] && grep -q '"name": "dsh-passwords"' "$DEST/package.json"; then
+  if [ -f "$DEST/package.json" ] && grep -Eq '"name": "dsh-(users|passwords)"' "$DEST/package.json"; then
     gate_first_install_root "$DEST" "$CURL_SUDO_HINT"
   fi
 else
@@ -235,7 +235,7 @@ if [ -n "$SOURCE_DIR" ]; then
 fi
 
 if [ -d "$DEST" ]; then
-  if [ -f "$DEST/package.json" ] && grep -q '"name": "dsh-passwords"' "$DEST/package.json"; then
+  if [ -f "$DEST/package.json" ] && grep -Eq '"name": "dsh-(users|passwords)"' "$DEST/package.json"; then
     # 已有安装：有 .env 属幂等重跑，普通用户可直接执行。
     say "检测到已有 dsh-passwords 安装，就地执行幂等安装…"
     exec node "$DEST/scripts/install.mjs"

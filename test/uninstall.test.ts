@@ -30,7 +30,7 @@ test('uninstall restores manifest, lockfile, and node_modules when pnpm reconcil
 
   const originalManifest = JSON.stringify({
     name: 'dsh-profile-web',
-    dependencies: { 'dsh-passwords': `link:${projectRoot}`, 'unrelated-plugin': '1.0.0' },
+    dependencies: { 'dsh-users': `link:${projectRoot}`, 'unrelated-plugin': '1.0.0' },
     dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', 'dsh-passwords', 'unrelated-plugin'] } },
   }, undefined, 2) + '\n';
   writeFileSync(manifest, originalManifest);
@@ -85,8 +85,8 @@ test('register-plugin 经安全 cmd shim（非 shell:true）调用 pnpm 并传�
     assert.doesNotMatch(result.stderr, /DEP0190/, '不得再以 shell:true 调用 pnpm');
     assert.equal(readFileSync(marker, 'utf8').trim().replace(/"/g, ''), 'install');
     const manifest = JSON.parse(readFileSync(path.join(profile, 'package.json'), 'utf8'));
-    assert.equal(manifest.dependencies['dsh-passwords'], `link:${projectRoot}`);
-    assert.ok(manifest.dsh.profile.bundles.includes('dsh-passwords'));
+    assert.equal(manifest.dependencies['dsh-users'], `link:${projectRoot}`);
+    assert.ok(manifest.dsh.profile.bundles.includes('dsh-users'));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -100,8 +100,8 @@ test('uninstall succeeds in English when DSH is already absent', () => {
   mkdirSync(profile, { recursive: true });
   mkdirSync(bin, { recursive: true });
   writeFileSync(path.join(profile, 'package.json'), JSON.stringify({
-    dependencies: { 'dsh-passwords': `link:${projectRoot}` },
-    dsh: { profile: { bundles: ['dsh-passwords'] } },
+    dependencies: { 'dsh-users': `link:${projectRoot}` },
+    dsh: { profile: { bundles: ['dsh-users'] } },
   }) + '\n');
   if (process.platform === 'win32') {
     writeFileSync(path.join(bin, 'pnpm.cmd'), '@echo off\r\nexit /b 0\r\n');
@@ -125,7 +125,7 @@ test('uninstall succeeds in English when DSH is already absent', () => {
     });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     const updated = JSON.parse(readFileSync(path.join(profile, 'package.json'), 'utf8'));
-    assert.equal(updated.dependencies?.['dsh-passwords'], undefined);
+    assert.equal(updated.dependencies?.['dsh-users'], undefined);
     assert.deepEqual(updated.dsh.profile.bundles, []);
   } finally {
     rmSync(root, { recursive: true, force: true });

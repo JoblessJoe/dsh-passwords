@@ -17,6 +17,8 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readFileSync as readPackageJson } from 'node:fs';
+const PKG = JSON.parse(readPackageJson(new URL('../package.json', import.meta.url), 'utf8')).name;
 
 /**
  * 运行 pnpm。Windows 上 pnpm 只是 `.cmd` shim，Node >=22（含 24）为修复
@@ -90,10 +92,10 @@ if (!manifest.dsh.profile.bundles) {
   manifestChanged = true;
 }
 const desiredLink = `link:${installRoot}`;
-manifestChanged ||= manifest.dependencies['dsh-passwords'] !== desiredLink;
-manifest.dependencies['dsh-passwords'] = desiredLink;
-if (!manifest.dsh.profile.bundles.includes('dsh-passwords')) {
-  manifest.dsh.profile.bundles.push('dsh-passwords');
+manifestChanged ||= manifest.dependencies[PKG] !== desiredLink;
+manifest.dependencies[PKG] = desiredLink;
+if (!manifest.dsh.profile.bundles.includes(PKG)) {
+  manifest.dsh.profile.bundles.push(PKG);
   manifestChanged = true;
 }
 if (manifestChanged || !existsSync(manifestPath)) {
@@ -109,7 +111,7 @@ if (!existsSync(workspacePath)) writeFileSync(workspacePath, WORKSPACE);
 // 4) pnpm 物化 link（Windows 经 cmd.exe 显式调用 .cmd shim，不用 shell:true）。
 // 重复 Docker 启动时，manifest 未变化且已物化的 link 仍在，就不再触发网络安装。
 console.log(`[dsh-passwords] profile: ${profileDir}`);
-if (!manifestChanged && existsSync(path.join(profileDir, 'node_modules', 'dsh-passwords'))) {
+if (!manifestChanged && existsSync(path.join(profileDir, 'node_modules', PKG))) {
   console.log('[dsh-passwords] profile dependencies already ready');
   process.exit(0);
 }

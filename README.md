@@ -6,7 +6,7 @@
   <img src="docs/banner.jpg" alt="dsh-passwords" width="100%">
 </p>
 
-> **Fork notice (JoblessJoe/dsh-passwords, branch `authelia-sso`).** English-only fork of
+> **Fork notice (JoblessJoe/dsh-users, formerly dsh-passwords; npm package `dsh-users`).** English-only fork of
 > [slywalker2006/dsh-passwords](https://github.com/slywalker2006/dsh-passwords) for running one
 > shared DeepSeek Harness behind an SSO proxy such as Authelia. Details: [Fork changes](#fork-changes).
 > Upstream docs below are unchanged unless noted. The generic SSO part is proposed upstream in

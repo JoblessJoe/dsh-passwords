@@ -25,7 +25,7 @@ function makePlan(): { planPath: string; receiptPath: string; paths: Record<stri
   temporaryRoots.push(receiptPath);
   for (const directory of [packageRoot, configuredRoot, path.join(dshHome, 'profiles', 'web'), dshRoot, path.dirname(dbPath), externalMedia, externalAcme]) mkdirSync(directory, { recursive: true });
   writeFileSync(path.join(packageRoot, 'sentinel.txt'), 'package');
-  writeFileSync(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'dsh-passwords', version: '2.7.4' }));
+  writeFileSync(path.join(packageRoot, 'package.json'), JSON.stringify({ name: 'dsh-users', version: '2.7.4' }));
   writeFileSync(path.join(configuredRoot, 'sentinel.txt'), 'config');
   writeFileSync(path.join(dshHome, 'sentinel.txt'), 'home');
   writeFileSync(path.join(dshRoot, 'sentinel.txt'), 'dsh');

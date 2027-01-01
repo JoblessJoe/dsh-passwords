@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.7.8-sso.22
+
+- Renamed the npm package and plugin id to `dsh-users` (repo `JoblessJoe/dsh-users`). Internal ids stay: `/api/dsh-passwords/*`, `MCP_*`/`DSH_PASSWORDS_*` env vars, data dir, Docker service. Profiles must depend on `dsh-users` instead of `dsh-passwords`; the self-updater now follows `dsh-users`.
+
 ## 2.7.8-sso.21
 
 - DSH `0.4.0-rc.1` to `<0.5.0` is accepted (CLI gate and installer).

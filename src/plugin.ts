@@ -22,6 +22,7 @@
 //   5. /api/dsh-passwords/internal/sandbox：网关内部接口（仅 loopback + 内部
 //      密钥），把受限子用户新会话的沙盒降为其真实授权级别。
 //      dsh 升级覆盖补丁后，主用户在设置页点"重载补丁"即可，无需登录服务器。
+import { PACKAGE_NAME } from './package-name.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver';
@@ -43,7 +44,7 @@ import { updateApplyHttpStatus } from './update.js';
 import { OFFICIAL_API_NAMESPACES, SUBUSER_BLOCKED_API_NAMESPACES, isSubuserBlockedRemoteEndpoint } from './permissions.js';
 
 /** 稳定 cordis 插件名（insert 进 cordis.yml 时用同一个名字） */
-export const name = 'dsh-passwords';
+export const name = PACKAGE_NAME;
 
 /** 依赖 dsh 主机侧的 webServer 服务（路由挂载点） */
 export const inject = ['webServer', 'connection'];

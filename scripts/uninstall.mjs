@@ -6,6 +6,8 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { readFileSync as readPackageJson } from 'node:fs';
+const PKG = JSON.parse(readPackageJson(new URL('../package.json', import.meta.url), 'utf8')).name;
 
 /**
  * 运行 pnpm。Windows 上 pnpm 只是 `.cmd` shim，Node >=22（含 24）为修复
@@ -42,7 +44,7 @@ try {
   process.exit(1);
 }
 
-const dependency = manifest?.dependencies?.['dsh-passwords'];
+const dependency = manifest?.dependencies?.[PKG];
 if (typeof dependency === 'string' && dependency.startsWith('link:')) {
   const linked = dependency.slice('link:'.length);
   try {
@@ -98,9 +100,9 @@ function discardMaterializedBackup() {
     else rmSync(modulesBackup, { recursive: true, force: true });
   }
 }
-if (manifest.dependencies?.['dsh-passwords'] !== undefined) delete manifest.dependencies['dsh-passwords'];
+if (manifest.dependencies?.[PKG] !== undefined) delete manifest.dependencies[PKG];
 const bundles = manifest?.dsh?.profile?.bundles;
-if (Array.isArray(bundles)) manifest.dsh.profile.bundles = bundles.filter((entry) => entry !== 'dsh-passwords');
+if (Array.isArray(bundles)) manifest.dsh.profile.bundles = bundles.filter((entry) => entry !== PKG);
 writeFileSync(manifestPath, JSON.stringify(manifest, undefined, 2) + '\n');
 
 const installed = runPnpm(['install'], profileDir);

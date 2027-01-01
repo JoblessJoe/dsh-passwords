@@ -21,6 +21,7 @@
 //
 // 说明：folder / upload / git 的网关层拦截是"尽力而为"（基于 dsh 的 HTTP API
 // 路径与请求体字段）。主用户账号不受任何限制。
+import { PACKAGE_NAME } from './package-name.js';
 import path from 'node:path';
 
 /**
@@ -572,7 +573,7 @@ export function logSubuserPluginDenied(transport: 'http' | 'ws' | 'remote', user
 
 /** True when sub-users must be denied this plugin name (first path segment / remote namespace). */
 export function subuserPluginDenied(name: string): boolean {
-  return subuserPluginAllow !== null && name !== 'dsh-passwords' && !subuserPluginAllow.has(name);
+  return subuserPluginAllow !== null && name !== PACKAGE_NAME && !subuserPluginAllow.has(name);
 }
 
 export function pluginNameOfPath(pathname: string): string {

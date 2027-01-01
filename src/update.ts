@@ -5,6 +5,7 @@
 // 原生 systemd 部署会把已校验包先装进同级临时目录，再替换固定部署目录中的程序文件；
 // .env、data 和部署内证书会被保留，旧程序与下载临时文件在成功后立即清理。普通 npm
 // 安装仍保留其全局/prefix 语义。
+import { PACKAGE_NAME } from './package-name.js';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   cpSync,
@@ -271,7 +272,7 @@ export function parseReleaseInfo(data: unknown, wantedVersion?: string): Release
 export function parseNpmPackageInfo(data: unknown, wantedVersion: string): NpmPackageInfo | null {
   if (typeof data !== 'object' || data === null) return null;
   const value = data as { name?: unknown; version?: unknown; dist?: { tarball?: unknown; integrity?: unknown } };
-  if (value.name !== 'dsh-passwords' || value.version !== wantedVersion) return null;
+  if (value.name !== PACKAGE_NAME || value.version !== wantedVersion) return null;
   if (typeof value.dist?.tarball !== 'string' || typeof value.dist.integrity !== 'string' || value.dist.integrity === '') return null;
   try {
     const url = new URL(value.dist.tarball);
@@ -377,10 +378,10 @@ function testUpdateConfig(): { version: string; artifact: string } | null {
 function testUpdateMetadata(version: string, artifact: string): unknown {
   const integrity = createHash('sha512').update(readFileSync(artifact)).digest('base64');
   return {
-    name: 'dsh-passwords',
+    name: PACKAGE_NAME,
     version,
     dist: {
-      tarball: `https://registry.npmjs.org/dsh-passwords/-/dsh-passwords-${version}.tgz`,
+      tarball: `https://registry.npmjs.org/${PACKAGE_NAME}/-/${PACKAGE_NAME}-${version}.tgz`,
       integrity: `sha512-${integrity}`,
     },
   };
@@ -402,7 +403,7 @@ const defaultOps: UpdateEngineOps = {
   },
   fetchNpmMetadata: (version) => {
     const test = testUpdateConfig();
-    return test === null ? fetchJson(`https://registry.npmjs.org/dsh-passwords/${version}`, 'dsh-passwords-update-check') : Promise.resolve(test.version === version ? testUpdateMetadata(test.version, test.artifact) : null);
+    return test === null ? fetchJson(`https://registry.npmjs.org/${PACKAGE_NAME}/${version}`, 'dsh-passwords-update-check') : Promise.resolve(test.version === version ? testUpdateMetadata(test.version, test.artifact) : null);
   },
   download: (url, dest, maxBps, resumed, onProgress) => {
     const test = testUpdateConfig();
@@ -709,7 +710,7 @@ export class UpdateEngine {
   }
 
   private artifactPath(version: string): string {
-    return path.join(this.stateDir, `dsh-passwords-${version}.tgz`);
+    return path.join(this.stateDir, `${PACKAGE_NAME}-${version}.tgz`);
   }
 
   private setError(message: string): void {
@@ -729,7 +730,7 @@ export class UpdateEngine {
   private manualCommand(version: string | null): string {
     const v = version ?? this.version;
     if (this.runtime === 'docker') return 'docker compose pull dsh-passwords && docker compose up -d dsh-passwords';
-    return `npm install -g dsh-passwords@${v}`;
+    return `npm install -g ${PACKAGE_NAME}@${v}`;
   }
 
   /** 每 15s 刻度：24h 自动重检 + 空闲窗就绪后的自动安装 */
@@ -788,11 +789,11 @@ export class UpdateEngine {
       this.lastCheckedAt = this.ops.now();
       this.db.setSetting('update_checked_at', new Date(this.ops.now()).toISOString());
       const data = await this.ops.fetchRelease(
-        'https://api.github.com/repos/slywalker2006/dsh-passwords/releases/latest',
+        'https://api.github.com/repos/JoblessJoe/dsh-users/releases/latest',
       );
       const release = parseReleaseInfo(data);
       if (release === null) {
-        this.setError('无法解析 GitHub 最新发布（tag 非法或缺少 dsh-passwords-<version>.tgz 资产）');
+        this.setError(`无法解析 GitHub 最新发布（tag 非法或缺少 ${PACKAGE_NAME}-<version>.tgz 资产）`);
         return;
       }
       this.latestVersion = release.version;
@@ -821,7 +822,7 @@ export class UpdateEngine {
       if (!downloadIfAllowed || this.runtime === 'docker' || !this.autoInstallSupported() || !this.autoUpdateEnabled()) return;
       const metadata = parseNpmPackageInfo(await this.ops.fetchNpmMetadata(release.version), release.version);
       if (metadata === null) {
-        this.setError(`无法读取 npm 包元数据（dsh-passwords@${release.version}）`);
+        this.setError(`无法读取 npm 包元数据（${PACKAGE_NAME}@${release.version}）`);
         return;
       }
       await this.startDownload(metadata, 'automatic');
@@ -853,7 +854,7 @@ export class UpdateEngine {
       const finalFile = this.artifactPath(pkg.version);
       const partFile = `${finalFile}.part`;
       const resumed = existsSync(partFile) ? statSync(partFile).size : 0;
-      this.ops.log(`update: 下载 dsh-passwords@${pkg.version}${mode === 'automatic' ? `（限速 <=${Math.round(maxBps / 1024)}KiB/s）` : '（手动不限速）'}`);
+      this.ops.log(`update: 下载 ${PACKAGE_NAME}@${pkg.version}${mode === 'automatic' ? `（限速 <=${Math.round(maxBps / 1024)}KiB/s）` : '（手动不限速）'}`);
       const sha512 = await this.ops.download(pkg.tarballUrl, partFile, maxBps, resumed, (received, total) => {
         this.downloadedBytes = received;
         this.totalBytes = total;
@@ -891,7 +892,7 @@ export class UpdateEngine {
       this.db.setSetting('update_install_confirmation_required', this.installConfirmationRequired ? '1' : '');
       this.db.setSetting('update_last_notification_at', this.lastNotificationAt ?? '');
       this.db.setSetting('update_last_error', '');
-      this.ops.log(`update: dsh-passwords@${pkg.version} 下载完成并校验通过${effectiveMode === 'automatic' ? '，等待平台空闲 1 小时后安装' : '，等待主用户再次确认安装'}`);
+      this.ops.log(`update: ${PACKAGE_NAME}@${pkg.version} 下载完成并校验通过${effectiveMode === 'automatic' ? '，等待平台空闲 1 小时后安装' : '，等待主用户再次确认安装'}`);
     } catch (error) {
       this.setError(`下载失败：${error instanceof Error ? error.message : String(error)}`);
       // 新版本失败不能遮蔽此前已经校验完成的可安装包。
@@ -1086,7 +1087,7 @@ export class UpdateEngine {
       this.setError(`无法确定 npm 全局安装目录：${root.message}`);
       return null;
     }
-    return { env: installEnv, packageRoot: path.join(path.resolve(root.message.trim()), 'dsh-passwords'), deploymentRoot: null };
+    return { env: installEnv, packageRoot: path.join(path.resolve(root.message.trim()), PACKAGE_NAME), deploymentRoot: null };
   }
 
   private async installIntoNpmTarget(target: NpmInstallTarget, version: string): Promise<boolean> {
@@ -1168,7 +1169,7 @@ export class UpdateEngine {
       // 的行为不一致；该清单和 npm cache 都只存在于一次更新 staging 中。
       writeFileSync(
         path.join(stagingRoot, 'package.json'),
-        JSON.stringify({ private: true, dependencies: { 'dsh-passwords': artifact } }) + '\n',
+        JSON.stringify({ private: true, dependencies: { [PACKAGE_NAME]: artifact } }) + '\n',
       );
       const installed = await this.ops.runInstall(
         ['install', '--prefix', stagingRoot, '--omit=dev', '--ignore-scripts', '--no-save', '--no-audit', '--no-fund', artifact],
@@ -1179,7 +1180,7 @@ export class UpdateEngine {
         this.setError(`新版本临时安装失败：${installed.message}`);
         return false;
       }
-      const stagedPackageRoot = path.join(stagingRoot, 'node_modules', 'dsh-passwords');
+      const stagedPackageRoot = path.join(stagingRoot, 'node_modules', PACKAGE_NAME);
       if (!existsSync(path.join(stagedPackageRoot, 'dist', 'cli.js')) || !existsSync(path.join(stagedPackageRoot, 'scripts', 'register-plugin.mjs'))) {
         this.setError('新版本临时安装不完整，已停止替换');
         return false;
@@ -1265,7 +1266,7 @@ export class UpdateEngine {
         this.ops.log(`update: 清理旧程序备份失败：${error instanceof Error ? error.message : String(error)}`);
       }
       this.removeReplacedNpmRuntime(deploymentRoot);
-      this.ops.log(`update: dsh-passwords@${version} 已替换固定部署目录 ${deploymentRoot}，用户数据已保留`);
+      this.ops.log(`update: ${PACKAGE_NAME}@${version} 已替换固定部署目录 ${deploymentRoot}，用户数据已保留`);
       return true;
     } catch (error) {
       this.setError(`固定部署目录替换失败：${error instanceof Error ? error.message : String(error)}`);
@@ -1594,7 +1595,7 @@ export class UpdateEngine {
     if ((this.runtime !== 'npm-global' && this.runtime !== 'npm-prefix') || path.resolve(this.installRoot) === path.resolve(deploymentRoot)) return;
     try {
       const pkg = JSON.parse(readFileSync(path.join(this.installRoot, 'package.json'), 'utf8')) as { name?: unknown };
-      if (pkg.name === 'dsh-passwords') rmSync(this.installRoot, { recursive: true, force: true });
+      if (pkg.name === PACKAGE_NAME) rmSync(this.installRoot, { recursive: true, force: true });
     } catch (error) {
       this.ops.log(`update: 清理旧 npm 运行目录失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -1614,8 +1615,8 @@ export class UpdateEngine {
       const dshHome = env.DSH_HOME?.trim() || path.join(homedir(), '.dsh');
       const profileDir = path.join(dshHome, 'profiles', 'web');
       const manifest = JSON.parse(readFileSync(path.join(profileDir, 'package.json'), 'utf8')) as { dependencies?: Record<string, unknown> };
-      const linkPath = path.join(profileDir, 'node_modules', 'dsh-passwords');
-      if (manifest.dependencies?.['dsh-passwords'] !== `link:${packageRoot}` || !existsSync(linkPath)) return false;
+      const linkPath = path.join(profileDir, 'node_modules', PACKAGE_NAME);
+      if (manifest.dependencies?.[PACKAGE_NAME] !== `link:${packageRoot}` || !existsSync(linkPath)) return false;
       if (realpathSync(linkPath) !== realpathSync(packageRoot)) return false;
       if (expectedVersion !== undefined) {
         const packageJson = JSON.parse(readFileSync(path.join(linkPath, 'package.json'), 'utf8')) as { version?: unknown };
