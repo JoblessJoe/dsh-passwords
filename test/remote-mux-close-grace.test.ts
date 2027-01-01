@@ -252,7 +252,10 @@ test('R2 关闭握手：上游腿先完成关闭后浏览器腿继续握手，�
     // 使随后 closeCarrier 下发的 Close 排在积压之后（复现「Close 已入队但被同一次 teardown 丢弃」）。
     pauseClientRead(mux.client);
     upstream.connections[0].send(JSON.stringify({ type: 'item', streamId: 'A', value: { type: 'event', seq: 1, data: item } }));
-    await sleep(150);
+    // Not a fixed sleep: under load the gateway may not have queued the item yet, and then Close
+    // would legitimately go first. Wait until the upstream leg has flushed the whole item.
+    await waitFor(() => upstream.connections[0].bufferedAmount === 0, 5000, '上游应已把整条 item 写给网关');
+    await sleep(300);
     // 触发 closeCarrier：二进制帧 → 1003 text messages required，两条腿一起优雅关闭。
     mux.sendBinary(Buffer.from([0x00, 0x01, 0x02]));
     // 服务端腿（上游）先完成关闭握手并触发既有 upstream close 回调。

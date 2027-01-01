@@ -9,6 +9,8 @@
 > **Fork notice (JoblessJoe/dsh-users, formerly dsh-passwords; npm package `dsh-users`).** English-only fork of
 > [slywalker2006/dsh-passwords](https://github.com/slywalker2006/dsh-passwords) for running one
 > shared DeepSeek Harness behind an SSO proxy such as Authelia. Details: [Fork changes](#fork-changes).
+> Supports dsh `0.2.1`, `0.2.2` and `0.4` (0.4 needs no patch for login). Auth engines: any proxy that sets user/group
+> headers (Authelia, Authentik, oauth2-proxy, ...). Install: `npm install -g dsh-users`.
 > Upstream docs below are unchanged unless noted. The generic SSO part is proposed upstream in
 > [PR #44](https://github.com/slywalker2006/dsh-passwords/pull/44).
 
@@ -169,7 +171,7 @@ sudo bash install.sh
 首次安装：
 
 ```bash
-npm install -g dsh-passwords@2.7.8
+npm install -g dsh-users
 sudo dsh-passwords install
 ```
 

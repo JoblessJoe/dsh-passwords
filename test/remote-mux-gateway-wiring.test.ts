@@ -49,11 +49,16 @@ import type { PlatformConfig, RemoteMuxConfig } from '../src/config.js';
 const JWT_SECRET = 'gw-mux-wiring-secret';
 const OPEN = NodeWebSocket.OPEN;
 const MIB = 1024 * 1024;
+// A paused peer still absorbs what Linux loopback auto-tuning buffers (tcp_rmem max is often 32 MiB),
+// so "one message that cannot be written" must be larger than that. Stays below the 100 MiB payload cap.
+const STALLING_MESSAGE_BYTES = 64 * MIB;
 
 /** 稳定期限：足够长，避免心跳/写停滞干扰非心跳用例。 */
 const STABLE_MUX: RemoteMuxConfig = { fragmentBytes: 16 * 1024, pingIntervalMs: 30_000, pongTimeoutMs: 60_000, writeStallMs: 10_000 };
 /** 写停滞用例：短写入期限，分片小以确保快速越过高水位。 */
 const STALL_MUX: RemoteMuxConfig = { fragmentBytes: 16 * 1024, pingIntervalMs: 30_000, pongTimeoutMs: 60_000, writeStallMs: 1_500 };
+// Sending ~110 MiB takes longer than STALL_MUX's deadline; give the queue-overflow test room to hit the budget first.
+const OVERFLOW_MUX: RemoteMuxConfig = { ...STALL_MUX, writeStallMs: 5_000 };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -356,7 +361,7 @@ test('上行 item 溢出只拒绝该逻辑流：carrier 不被 1013 关闭，持
   // 失败（受限 error + 向上游补 cancel），不再把整条 carrier 按 1013 关掉；真正的传输停滞
   // 另由独立的 write-stall 期限以 1011 收敛。
   const upstream = await startUpstream();
-  const gateway = await startGateway(upstream.port, STALL_MUX);
+  const gateway = await startGateway(upstream.port, OVERFLOW_MUX);
   let mux: MuxHandle | null = null;
   try {
     mux = await openMux(gateway.port, muxHeaders());
@@ -400,7 +405,7 @@ test('上行写入停滞：上游停读单个大消息时按独立写入期限�
     const received = recordUpstreamFrames(upstreamClient);
     // 上游停止消费：网关上游腿（单个大消息，非队列溢出）进入 busy 且无写入进展 → 写停滞。
     upstreamClient._socket?.pause();
-    mux.send(JSON.stringify({ type: 'item', streamId: 'A', value: { type: 'event', seq: 1, data: 'w'.repeat(4 * MIB) } }));
+    mux.send(JSON.stringify({ type: 'item', streamId: 'A', value: { type: 'event', seq: 1, data: 'w'.repeat(STALLING_MESSAGE_BYTES) } }));
     // 浏览器腿正常读取，可观察到网关按 1011 主动下发 Close。
     const close = await expectClose(mux, 6000, '上行写停滞应关闭 carrier');
     assert.equal(close.code, 1011, `上行写停滞应回 1011，实际：${JSON.stringify(close)}`);
@@ -612,7 +617,7 @@ test('R1 回归：A 在途且已 cancel 时，兄弟流 B 的合法大 item 不�
 // ---------------------------------------------------------------------------
 
 test('下行 item queue-full 只拒绝该逻辑流：兄弟流 carrier 保持打开', async () => {
-  const aData = 'a'.repeat(3 * MIB);
+  const aData = 'a'.repeat(STALLING_MESSAGE_BYTES);
   let upstreamClient: any = null;
   const forwarded: Array<Record<string, unknown>> = [];
   const upstream = await startUpstream({
@@ -676,7 +681,7 @@ test('上行 item queue-full 只拒绝该逻辑流：兄弟流 carrier 保持打
     await waitFor(() => received.filter((frame) => frame.type === 'open').length === 2, 3000, 'A、B 的 open 应转发到上游');
     // 上游停读：A 的首条大 item 占住上行 Sender 的 current，后续 item 只能排队。
     upstreamClient._socket?.pause();
-    mux.send(JSON.stringify({ type: 'item', streamId: 'A', value: { type: 'event', seq: 0, data: 'a'.repeat(3 * MIB) } }));
+    mux.send(JSON.stringify({ type: 'item', streamId: 'A', value: { type: 'event', seq: 0, data: 'a'.repeat(STALLING_MESSAGE_BYTES) } }));
     await sleep(300);
     for (let i = 1; i <= 8200; i += 1) {
       mux.send(JSON.stringify({ type: 'item', streamId: 'A', value: { type: 'event', seq: i, data: 'x' } }));

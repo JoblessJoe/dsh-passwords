@@ -1,12 +1,12 @@
 {
-  "name": "dsh-passwords",
-  "version": "2.7.8-sso.18",
+  "name": "dsh-users",
+  "version": "2.7.8-sso.23",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
-      "name": "dsh-passwords",
-      "version": "2.7.8-sso.18",
+      "name": "dsh-users",
+      "version": "2.7.8-sso.23",
       "license": "GPL-3.0-only",
       "dependencies": {
         "bcryptjs": "^3.0.2",
@@ -16,7 +16,7 @@
         "ws": "^8.21.0"
       },
       "bin": {
-        "dsh-passwords": "dist/cli.js"
+        "dsh-users": "dist/cli.js"
       },
       "devDependencies": {
         "@deepseek-ai/cordis": "~4.0.5-alpha.1",

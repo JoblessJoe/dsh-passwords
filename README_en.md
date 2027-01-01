@@ -175,7 +175,7 @@ This path installs in the current source directory, which can hold long-lived co
 First install:
 
 ```bash
-npm install -g dsh-passwords@2.7.8
+npm install -g dsh-users
 sudo dsh-passwords install
 ```
 

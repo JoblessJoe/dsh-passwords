@@ -264,11 +264,11 @@ test('补丁：当前 0.2.1-alpha.1 npm artifacts 应应用 settings 与 Cookie 
     const settingsTarget = path.join(root, 'node_modules', '@deepseek-ai', 'dsh-client-ui-settings', 'lib', 'client.js');
     mkdirSync(path.dirname(settingsTarget), { recursive: true });
     const source = readFileSync(settingsSource, 'utf8');
-    // 0.2.1-alpha.1 当前包仍可能携带 remote.$host.isLoopback；若未来包已换回 host，
-    // 仍明确构造一个可被当前补丁识别的未打版本，而不是依赖无效的 no-op replace。
+    // Newer 0.2.1 builds (rc.x) no longer carry the loopback ternary. Then prepend the
+    // known unpatched form, so the test always exercises a real patch (a replace would no-op).
     const unpatchedSettings = source.includes('ctx.remote.$host.isLoopback ? "host" : "memory"')
       ? source
-      : source.replace('const persistence = "host";', 'const persistence = ctx.remote.$host.isLoopback ? "host" : "memory";');
+      : `const persistence = ctx.remote.$host.isLoopback ? "host" : "memory";\n${source}`;
     writeFileSync(settingsTarget, unpatchedSettings);
     const connectionTarget = path.join(root, 'node_modules', '@deepseek-ai', 'dsh-client-connection', 'lib', 'index.js');
     mkdirSync(path.dirname(connectionTarget), { recursive: true });
