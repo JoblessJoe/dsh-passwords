@@ -126,9 +126,13 @@ say(`Node.js v${process.versions.node} ✓`);
 // 支持的补丁线：>=0.2.1-alpha.1 <0.2.2-0（与 src/cli.ts 的运行时门禁同一身份边界）。
 // 0.2.1 的后续预发布（alpha.3/beta/rc）与稳定版共享同一 bundle/wire 契约，仍在窗口内；
 // 0.1.x、0.2.0、0.2.1-alpha.0 以及 0.2.2+ 都不允许打补丁或公开监听，安装器必须同样失败。
-const DSH_SUPPORTED_RANGE = '>=0.2.1-alpha.1 <0.2.3-0';
-const DSH_SUPPORTED_CORE = '0.2.1';
-const DSH_SUPPORTED_PRERELEASE_FLOOR = ['alpha', '1'];
+// Keep in sync with DSH_SUPPORTED_LINES in src/cli.ts.
+const DSH_SUPPORTED_RANGE = '>=0.2.1-alpha.1 <0.2.2-0, >=0.2.2-rc.1 <0.2.3-0 or >=0.4.0-rc.1 <0.5.0-0';
+const DSH_SUPPORTED_LINES = [
+  { core: '0.2.1', floor: ['alpha', '1'] },
+  { core: '0.2.2', floor: ['rc', '1'] },
+  { core: '0.4.0', floor: ['rc', '1'] },
+];
 const SEMVER_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 function stripBuildMetadata(version) {
@@ -165,8 +169,9 @@ function isSupportedDshVersion(version) {
   const dash = stripped.indexOf('-');
   const core = dash === -1 ? stripped : stripped.slice(0, dash);
   const prerelease = dash === -1 ? [] : stripped.slice(dash + 1).split('.');
-  if (core !== DSH_SUPPORTED_CORE) return false;
-  return prerelease.length === 0 || comparePrerelease(prerelease, DSH_SUPPORTED_PRERELEASE_FLOOR) >= 0;
+  const line = DSH_SUPPORTED_LINES.find((l) => l.core === core);
+  if (line === undefined) return false;
+  return prerelease.length === 0 || comparePrerelease(prerelease, line.floor) >= 0;
 }
 
 function assertSupportedDshVersion(version) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.8-sso.19
+
+- DSH `0.4.0-rc.1` to `<0.5.0` is accepted (CLI gate and installer).
+- 0.4 needs no connection patch: the gateway swaps dsh's launch token for a cookie over loopback, using the public `webserver/entry-url` event (`withEntryUrlFallback` in `src/plugin.ts`). No host, path or proxy is assumed.
+- Settings host-mode patch also matches the minified 0.4 bundle.
+- Login engines: any reverse proxy that sets user/group headers works (Authelia, Authentik, oauth2-proxy, ...). Set `MCP_SSO_PROVIDER=trusted-header` and `MCP_SSO_HEADER_*`. New engine = one file in `src/sso/` plus one line in its `PROVIDERS` map.
+
 ## 2.7.8 - 2026-10-10
 
 ### 中文

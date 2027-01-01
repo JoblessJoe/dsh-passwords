@@ -198,6 +198,7 @@ function findDshBundleFile(dshRoot: string, packageName: string, relativePath: s
     [WORKSPACE_PACKAGE]: path.join('packages', 'client', 'ui-workspace'),
     [STARTUP_PACKAGE]: path.join('packages', 'bundle', 'web-app'),
     [CONNECTION_PACKAGE]: path.join('packages', 'client', 'connection'),
+    [AUTH_TOKEN_PACKAGE]: path.join('packages', 'host', 'authentication-token'),
   };
   const workspacePackage = workspacePath[packageName];
   if (workspacePackage !== undefined) {
@@ -218,6 +219,8 @@ const STARTUP_PACKAGE = '@deepseek-ai/dsh-web-app';
 const STARTUP_FILE = path.join('lib', 'startup.js');
 const HOST_WEBSERVER_PACKAGE = '@deepseek-ai/dsh-host-webserver';
 const HOST_WEBSERVER_FILE = path.join('lib', 'index.js');
+// dsh 0.4 moved the browser auth here and announces the launch URL via `webserver/entry-url`.
+const AUTH_TOKEN_PACKAGE = '@deepseek-ai/dsh-host-authentication-token';
 const CONNECTION_PACKAGE = '@deepseek-ai/dsh-client-connection';
 const CONNECTION_FILE = path.join('lib', 'index.js');
 const AUTH_COOKIE_PATCH_MARK = 'dshpw-authenticated-cookie';
@@ -353,6 +356,9 @@ const SETTINGS_TO = '"host"';
 // DSH 0.2.2 layout (ui-settings-general): the same loopback fact gates the settings document store.
 const SETTINGS_GENERAL_FROM = 'ctx.remote.$host.isLoopback ? new SettingsDocumentStore';
 const SETTINGS_GENERAL_TO = 'true ? new SettingsDocumentStore';
+// dsh 0.4 minifies the bundle: same expression without spaces around `?`.
+const SETTINGS_GENERAL_MIN_FROM = 'ctx.remote.$host.isLoopback?new SettingsDocumentStore';
+const SETTINGS_GENERAL_MIN_TO = 'true?new SettingsDocumentStore';
 
 /** Settings bundle files of every supported DSH layout (0.2.1 and 0.2.2). */
 function findSettingsFiles(dshRoot: string, profileDir: string): string[] {
@@ -363,18 +369,19 @@ function findSettingsFiles(dshRoot: string, profileDir: string): string[] {
 }
 
 function settingsNeedsPatch(s: string): boolean {
-  return s.includes(SETTINGS_FROM) || s.includes(SETTINGS_ALPHA_FROM) || s.includes(SETTINGS_GENERAL_FROM);
+  return s.includes(SETTINGS_FROM) || s.includes(SETTINGS_ALPHA_FROM) || s.includes(SETTINGS_GENERAL_FROM) || s.includes(SETTINGS_GENERAL_MIN_FROM);
 }
 
 function applySettingsPatch(s: string): string {
   return s
     .split(SETTINGS_FROM).join(SETTINGS_TO)
     .split(SETTINGS_ALPHA_FROM).join(SETTINGS_TO)
-    .split(SETTINGS_GENERAL_FROM).join(SETTINGS_GENERAL_TO);
+    .split(SETTINGS_GENERAL_FROM).join(SETTINGS_GENERAL_TO)
+    .split(SETTINGS_GENERAL_MIN_FROM).join(SETTINGS_GENERAL_MIN_TO);
 }
 
 function settingsPatched(s: string): boolean {
-  return !settingsNeedsPatch(s) && (s.includes(SETTINGS_TO) || s.includes(SETTINGS_GENERAL_TO));
+  return !settingsNeedsPatch(s) && (s.includes(SETTINGS_TO) || s.includes(SETTINGS_GENERAL_TO) || s.includes(SETTINGS_GENERAL_MIN_TO));
 }
 
 // dsh 上游行为：搜索 query 非空时点击侧栏外只 blur 不收起——无结果时
@@ -511,6 +518,13 @@ export function findDshRoot(explicit: string): string | null {
 }
 
 /** 补丁当前状态（用于 status 展示） */
+/** dsh 0.4+: the token package itself exposes the launch URL, so no connection patch is needed. */
+function hasEntryUrlAuth(dshRoot: string, profileDir: string): boolean {
+  return findDshBundleFiles(dshRoot, AUTH_TOKEN_PACKAGE, 'lib/index.js', profileDir).some((file) => {
+    try { return readFileSync(file, 'utf8').includes('webserver/entry-url'); } catch { return false; }
+  });
+}
+
 export function patchStatus(
   dshRoot: string,
   profileDir = '',
@@ -532,7 +546,7 @@ export function patchStatus(
     // only files that carry the anchor, patched or not, are relevant; at least one must exist.
     const relevant = settingsFiles
       .map((settingsFile) => readFileSync(settingsFile, 'utf8'))
-      .filter((s) => settingsNeedsPatch(s) || s.includes(SETTINGS_TO) || s.includes(SETTINGS_GENERAL_TO));
+      .filter((s) => settingsNeedsPatch(s) || s.includes(SETTINGS_TO) || s.includes(SETTINGS_GENERAL_TO) || s.includes(SETTINGS_GENERAL_MIN_TO));
     settingsHostMode = relevant.length > 0 && relevant.every(settingsPatched);
   } catch { /* 文件缺失按未打处理 */ }
 
@@ -554,7 +568,9 @@ export function patchStatus(
     });
   } catch { /* 同上 */ }
   const connectionFiles = findDshBundleFiles(dshRoot, CONNECTION_PACKAGE, CONNECTION_FILE, profileDir);
-  if (connectionFiles.length > 0) {
+  if (hasEntryUrlAuth(dshRoot, profileDir)) {
+    connectionCookieBridge = 'native';
+  } else if (connectionFiles.length > 0) {
     try {
       const states = connectionFiles.map((connectionFile) => {
         const connection = readFileSync(connectionFile, 'utf8');

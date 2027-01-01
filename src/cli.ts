@@ -148,7 +148,10 @@ const SEMVER_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?
 const DSH_SUPPORTED_LINES: ReadonlyArray<{ core: string; floor: readonly string[] }> = [
   { core: '0.2.1', floor: ['alpha', '1'] },
   { core: '0.2.2', floor: ['rc', '1'] },
+  // 0.4: no dsh source patch for auth; the launch token is exchanged via `webserver/entry-url`.
+  { core: '0.4.0', floor: ['rc', '1'] },
 ];
+const DSH_SUPPORTED_TEXT = '>=0.2.1-alpha.1 <0.2.2-0, >=0.2.2-rc.1 <0.2.3-0 or >=0.4.0-rc.1 <0.5.0-0';
 
 /**
  * SemVer 2.0.0 prerelease precedence: numeric identifiers rank below alphanumeric
@@ -248,7 +251,7 @@ function runPatch(argv: string[]): void {
   if (action === undefined || action === 'on' || action === 'reload') {
     const dshVersion = readDshVersion(root);
     if (!isSupportedDshRuntime(dshVersion)) {
-      console.error(`[dsh-passwords] Unsupported or invalid DSH version ${dshVersion ?? '(missing/corrupt)'}; refusing to patch (supported runtime: >=0.2.1-alpha.1 <0.2.2-0 or >=0.2.2-rc.1 <0.2.3-0)`);
+      console.error(`[dsh-passwords] Unsupported or invalid DSH version ${dshVersion ?? '(missing/corrupt)'}; refusing to patch (supported runtime: ${DSH_SUPPORTED_TEXT})`);
       process.exit(EXIT_DSH_VERSION_UNSUPPORTED);
     }
     const result = applyRemotePatch(root);
@@ -348,7 +351,7 @@ async function boot() {
   // bridge regex”被静默放行：它可能拥有不同的 bundle / Remote wire contract。
   const dshVersion = readDshVersion(root);
   if (!isSupportedDshRuntime(dshVersion)) {
-    console.error(`[dsh-passwords] Unsupported or invalid DSH version ${dshVersion ?? '(missing/corrupt)'}; refusing to patch or start the public gateway (supported runtime: >=0.2.1-alpha.1 <0.2.2-0 or >=0.2.2-rc.1 <0.2.3-0)`);
+    console.error(`[dsh-passwords] Unsupported or invalid DSH version ${dshVersion ?? '(missing/corrupt)'}; refusing to patch or start the public gateway (supported runtime: ${DSH_SUPPORTED_TEXT})`);
     process.exit(EXIT_DSH_VERSION_UNSUPPORTED);
   }
   try {

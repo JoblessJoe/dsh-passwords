@@ -716,6 +716,37 @@ function exchangeDshBrowserCookie(connection: unknown, baseUrl: string): Promise
   });
 }
 
+/** dsh web entry label that carries the process launch token (0.4+). */
+const ENTRY_URL_LABEL = 'dsh web';
+
+/**
+ * Wrap `connection` so `authenticatedUrl()` also works on dsh 0.4+, where the launch URL is
+ * only announced via the `webserver/entry-url` event. Keeps a native implementation if present.
+ */
+export function withEntryUrlFallback(ctx: Context, connection: unknown): unknown {
+  const native = (connection as { authenticatedUrl?: unknown } | null | undefined)?.authenticatedUrl;
+  if (typeof native === 'function') return connection;
+  let launchUrl: string | null = null;
+  try {
+    (ctx as unknown as { on: (event: string, fn: (baseUrl: string, entries: Array<{ label: string; url: string }>) => void) => void })
+      .on('webserver/entry-url', (_baseUrl, entries) => {
+        const entry = entries.find((e) => e.label === ENTRY_URL_LABEL && new URL(e.url).searchParams.has('token'));
+        if (entry !== undefined) launchUrl = entry.url;
+      });
+  } catch {
+    return connection;
+  }
+  return {
+    authenticatedUrl(baseUrl: string): string {
+      if (launchUrl === null) throw new Error('dsh launch URL not announced yet');
+      const token = new URL(launchUrl).searchParams.get('token') ?? '';
+      const url = new URL(baseUrl);
+      url.searchParams.set('token', token);
+      return url.href;
+    },
+  };
+}
+
 /** startGateway 的可注入运行时依赖：仅用于定向测试，生产走默认实现。 */
 export type GatewayLaunchRuntime = {
   spawn: typeof spawn;
@@ -786,7 +817,10 @@ export function startGateway(
         // 拿不到就用默认值
       }
       const upstreamUrl = explicitUpstream !== '' ? explicitUpstream : `http://127.0.0.1:${String(upstreamPort)}`;
-      const connection = (ctx as unknown as { connection?: unknown }).connection;
+      const hostConnection = (ctx as unknown as { connection?: unknown }).connection;
+      // dsh 0.4+ has no connection.authenticatedUrl(): the launch URL is only published through
+      // the public `webserver/entry-url` event. Capture it and expose the same shape.
+      const connection = withEntryUrlFallback(ctx, hostConnection);
 
       const refreshCookie = async (): Promise<boolean> => {
         const derived = deriveDshBrowserCookie(connection, upstreamUrl);
