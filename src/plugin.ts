@@ -2012,7 +2012,10 @@ export function apply(ctx: Context): void {
 
   ctx.effect(
     () => {
-      const disposers = routes.map((route) => ctx.webServer.register(route));
+      // dsh 0.4 defaults routes to `auth: 'required'` (a live dsh Peer). These routes authenticate
+      // themselves (gateway session via guard(), or the internal secret), so opt out of the host check.
+      // Older dsh ignores the extra field.
+      const disposers = routes.map((route) => ctx.webServer.register({ ...route, auth: 'anonymous' } as WebRoute));
       return () => {
         cancelAssignableInventoryPrewarm();
         for (const dispose of disposers) dispose();
