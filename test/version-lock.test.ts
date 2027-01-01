@@ -141,11 +141,12 @@ test('the declared dev range is the 0.2.1 patch line and rejects 0.1.x, 0.2.0, 0
   assert.ok(satisfiesPinnedRange(DSH_PIN, DSH_DEV_RANGE), `${DSH_PIN} must satisfy ${DSH_DEV_RANGE}`);
 });
 
-test('package.json and npm-shrinkwrap use the 2.7.8 (or fork 2.7.8-sso.N) package version', () => {
+test('package.json and npm-shrinkwrap carry the same package version', () => {
   const pkg = JSON.parse(read('package.json')) as { version: string };
   const lock = JSON.parse(read('npm-shrinkwrap.json')) as Lockfile;
-  // Fork builds are 2.7.8-sso.N; the shrinkwrap root must mirror package.json exactly.
-  assert.match(pkg.version, /^2\.7\.8(-sso\.\d+)?$/);
+  // dsh-users has its own version line (1.0.0 is the first release; it was forked from dsh-passwords 2.7.8).
+  // The shrinkwrap root must mirror package.json exactly.
+  assert.match(pkg.version, /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages['']?.version, pkg.version);
 });

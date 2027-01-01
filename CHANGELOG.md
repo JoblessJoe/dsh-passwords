@@ -1,16 +1,16 @@
 # Changelog
 
-## 2.7.8-sso.23
+## 1.0.0
 
-- Renamed the npm package and plugin id to `dsh-users` (repo `JoblessJoe/dsh-users`). Internal ids stay: `/api/dsh-passwords/*`, `MCP_*`/`DSH_PASSWORDS_*` env vars, data dir, Docker service. Profiles must depend on `dsh-users` instead of `dsh-passwords`; the self-updater now follows `dsh-users`.
+First release as `dsh-users` (forked from dsh-passwords 2.7.8; repo `JoblessJoe/dsh-users`).
 
-## 2.7.8-sso.21
-
-- DSH `0.4.0-rc.1` to `<0.5.0` is accepted (CLI gate and installer).
+- Renamed the npm package and plugin id to `dsh-users`. Internal ids stay: `/api/dsh-passwords/*`, `MCP_*`/`DSH_PASSWORDS_*` env vars, data dir, Docker service. Profiles must depend on `dsh-users` instead of `dsh-passwords`; the self-updater follows `dsh-users`.
+- DSH `0.4.0-rc.1` to `<0.5.0` is accepted (CLI gate and installer), next to the `0.2.1` and `0.2.2` lines.
 - 0.4 needs no connection patch: the gateway swaps dsh's launch token for a cookie over loopback, using the public `webserver/entry-url` event (`withEntryUrlFallback` in `src/plugin.ts`). No host, path or proxy is assumed.
 - Plugin routes opt out of the host `required` auth default (they authenticate themselves), so the settings card works on 0.4.
-- Settings host-mode patch also matches the minified 0.4 bundle.
-- Login engines: any reverse proxy that sets user/group headers works (Authelia, Authentik, oauth2-proxy, ...). Set `MCP_SSO_PROVIDER=trusted-header` and `MCP_SSO_HEADER_*`. New engine = one file in `src/sso/` plus one line in its `PROVIDERS` map.
+- The settings host-mode patch also matches the minified 0.4 bundle.
+- Login engines: any reverse proxy that sets user/group headers works (Authelia, Authentik, oauth2-proxy, ...). Set `MCP_SSO_PROVIDER=trusted-header` and `MCP_SSO_HEADER_*`. A new engine is one file in `src/sso/` plus one line in its `PROVIDERS` map.
+- Tests: the backpressure and close-handshake tests no longer depend on the host's socket buffers or on sleeps.
 
 ## 2.7.8 - 2026-10-10
 
